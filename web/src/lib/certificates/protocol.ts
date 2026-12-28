@@ -13,5 +13,6 @@ export type WorkerResponse =
   | { type: 'render'; row: Certificate; index: number; total: number }
   | { type: 'progress'; completed: number; total: number }
   | { type: 'archive'; buffer: ArrayBuffer; part: number; count: number; completed: number; total: number }
-  | { type: 'done'; total: number; parts: number }
+  | { type: 'pdf'; buffer: ArrayBuffer; total: number }
+  | { type: 'done'; total: number; parts: number; format: Options['format'] }
   | { type: 'error'; message: string };

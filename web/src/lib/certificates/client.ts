@@ -23,7 +23,7 @@ let renderer: CertificateRenderer | null = null;
 let abort: AbortController | null = null;
 let run = 0, loading = false, generating = false;
 let pendingLoad: { resolve: () => void; reject: (reason: unknown) => void } | null = null;
-let archive: { url: string; name: string } | null = null;
+let archive: { url: string; name: string; kind: 'zip' | 'pdf' } | null = null;
 type ObjectUrlTimer = ReturnType<typeof setTimeout>;
 const urls = new Map<string, ObjectUrlTimer | null>();
 
@@ -72,12 +72,12 @@ async function receive(data: WorkerResponse, token: number): Promise<void> {
     loading = false;
     cancel.hidden = true;
     generate.disabled = false;
-    notice(data.sheets.length ? 'Berkas siap. Pilih sheet dan baris judul sebelum membuat sertifikat.' : 'Berkas siap diproses di browser.');
+    notice(data.sheets.length ? 'Berkas siap. Pilih sheet; baris judul terdeteksi otomatis atau dapat diisi manual.' : 'Berkas siap diproses di browser. Baris judul terdeteksi otomatis atau dapat diisi manual.');
     pendingLoad?.resolve(); pendingLoad = null;
   } else if (data.type === 'parsed') {
     notice(`Memeriksa ukuran teks ${data.rows.length} peserta…`);
     renderer = new CertificateRenderer();
-    await renderer.load((form.elements.namedItem('template') as HTMLSelectElement).value);
+    await renderer.load();
     if (token !== run) return;
     for (let index = 0; index < data.rows.length; index++) {
       renderer!.validate(data.rows[index]);
@@ -95,18 +95,29 @@ async function receive(data: WorkerResponse, token: number): Promise<void> {
     worker!.postMessage({ type: 'png', buffer }, [buffer]);
   } else if (data.type === 'progress') {
     progress.max = data.total; progress.value = data.completed;
-    notice(`Selesai ${data.completed} dari ${data.total}. Menyiapkan ZIP…`);
+    notice(`Membuat sertifikat ${data.completed} dari ${data.total}…`);
   } else if (data.type === 'archive') {
     const url = URL.createObjectURL(new Blob([data.buffer], { type: 'application/zip' }));
     urls.set(url, null);
-    archive = { url, name: `sertifikat-bagian-${String(data.part).padStart(3, '0')}.zip` };
-    download.textContent = `Unduh bagian ${data.part} (${data.count} peserta)${data.completed < data.total ? ' dan lanjut' : ''}`;
+    archive = { url, name: `sertifikat-png-bagian-${String(data.part).padStart(3, '0')}.zip`, kind: 'zip' };
+    download.textContent = `Unduh ZIP PNG bagian ${data.part} (${data.count} peserta)${data.completed < data.total ? ' dan lanjut' : ''}`;
     download.hidden = false;
-    notice(`${data.completed} dari ${data.total} sertifikat selesai. Unduh ZIP ini untuk ${data.completed < data.total ? 'melanjutkan bagian berikutnya' : 'menyelesaikan proses'}.`);
+    notice(`${data.completed} dari ${data.total} sertifikat selesai. Unduh ZIP PNG untuk melanjutkan.`);
+  } else if (data.type === 'pdf') {
+    const url = URL.createObjectURL(new Blob([data.buffer], { type: 'application/pdf' }));
+    urls.set(url, null);
+    archive = { url, name: 'sertifikat-gabungan.pdf', kind: 'pdf' };
+    download.textContent = `Unduh satu PDF gabungan (${data.total} halaman)`;
+    download.hidden = false;
+    notice(`PDF gabungan siap: ${data.total} peserta dalam satu berkas.`);
   } else if (data.type === 'done') {
     disposeResources();
     progress.hidden = true;
-    notice(`${data.total} sertifikat selesai. ${data.parts} unduhan ZIP telah dimulai. Periksa folder unduhan browser.`);
+    notice(data.format === 'pdf'
+      ? `${data.total} sertifikat selesai dalam satu PDF gabungan.`
+      : data.format === 'both'
+        ? `${data.total} sertifikat selesai: satu PDF gabungan dan ${data.parts} ZIP PNG.`
+        : `${data.total} sertifikat selesai dalam ${data.parts} ZIP PNG.`);
   } else if (data.type === 'error') {
     fail(new Error(data.message));
   }
@@ -159,7 +170,7 @@ form.addEventListener('submit', event => {
     if (!file) throw new Error('Pilih berkas data.');
     if (!worker) await prepareFile(file);
     const headerRow = Number((form.elements.namedItem('headerRow') as HTMLInputElement).value);
-    if (!Number.isInteger(headerRow) || headerRow < 1 || headerRow > LIMITS.sourceRows) throw new Error('Nomor baris judul harus bilangan bulat 1–10000.');
+    if (!Number.isInteger(headerRow) || headerRow < 0 || headerRow > LIMITS.sourceRows) throw new Error('Nomor baris judul harus 0 (otomatis) atau bilangan bulat 1–10000.');
     const options: Options = {
       sheet: sheetInput.value, headerRow,
       event: (form.elements.namedItem('batchLabel') as HTMLTextAreaElement).value,

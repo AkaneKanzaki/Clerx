@@ -1,11 +1,10 @@
-import cleanUrl from './assets/Template-clean.svg?url';
-import fullUrl from './assets/Template.svg?url';
+import templateUrl from './assets/Template.png?url';
 import regularUrl from './assets/fonts/PlusJakartaSans-Regular.ttf?url';
 import boldUrl from './assets/fonts/PlusJakartaSans-Bold.ttf?url';
-import { FIELDS, fitField, type Certificate } from './core';
+import { FIELDS, TEMPLATE_SIZE, fitField, type Certificate } from './core';
 import { deferred } from '../deferred.js';
 
-const WIDTH = 794, HEIGHT = 566;
+const { width: WIDTH, height: HEIGHT } = TEMPLATE_SIZE;
 const FONT_FAMILY = 'Clerx Certificate Jakarta';
 
 export class CertificateRenderer {
@@ -23,12 +22,12 @@ export class CertificateRenderer {
     this.context = context;
   }
 
-  async load(template: string): Promise<void> {
+  async load(): Promise<void> {
     this.fonts = [
       new FontFace(FONT_FAMILY, `url("${regularUrl}")`, { weight: '400' }),
       new FontFace(FONT_FAMILY, `url("${boldUrl}")`, { weight: '700' }),
     ];
-    this.background.src = template === 'Template.svg' ? fullUrl : cleanUrl;
+    this.background.src = templateUrl;
     const background = this.background.decode();
     await Promise.all([background, ...this.fonts.map(font => font.load())]);
     if (this.disposed) return;
@@ -72,15 +71,19 @@ export class CertificateRenderer {
     context.setTransform(1, 0, 0, 1, 0, 0);
     context.clearRect(0, 0, WIDTH, HEIGHT);
     context.drawImage(this.background, 0, 0, WIDTH, HEIGHT);
-    context.scale(WIDTH / 297.75, HEIGHT / 212.249992);
-    context.fillStyle = '#0857c3';
     for (const field of FIELDS) {
+      context.fillStyle = field.cover.color;
+      context.fillRect(field.cover.x, field.cover.y, field.cover.width, field.cover.height);
       const { lines, start, scale } = this.fieldLayout(row, field);
       const center = (field.top + field.bottom) / 2;
       context.save();
       context.translate(field.x, center);
       context.scale(scale, scale);
       context.translate(-field.x, -center);
+      context.font = `${field.weight} ${field.size}px "${FONT_FAMILY}"`;
+      context.textAlign = 'center';
+      context.textBaseline = 'alphabetic';
+      context.fillStyle = field.color;
       for (let index = 0; index < lines.length; index++) context.fillText(lines[index], field.x, start + index * field.size * 1.3);
       context.restore();
     }

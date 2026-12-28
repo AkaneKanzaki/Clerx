@@ -9,6 +9,8 @@ export const LIMITS = {
   batchBytes: 16 * 1024 * 1024,
 } as const;
 
+export const TEMPLATE_SIZE = { width: 1240, height: 886 } as const;
+
 export const DEFAULT_EVENT = 'BBAP ONBOARDING MANTRI\nBATCH 014';
 export const DEFAULT_FOOTER = 'SURABAYA, 01 - 05 DESEMBER 2026';
 export type Certificate = { name: string; event: string; footer: string; source: number };
@@ -32,11 +34,30 @@ export function headersOf(cells: string[]): string[] {
   return headers;
 }
 
-export function tableRecords(table: string[][], headerRow: number): RecordRow[] {
-  if (!Number.isInteger(headerRow) || headerRow < 1 || headerRow > table.length) throw new Error('Nomor baris judul berada di luar data.');
+export function detectHeaderRow(table: readonly string[][]): number {
+  const limit = Math.min(table.length, LIMITS.sourceRows);
+  let best: { row: number; score: number } | undefined;
+  for (let index = 0; index < limit; index++) {
+    const cells = table[index]!;
+    const headers = cells.map(normalizeHeader);
+    if (headers.filter(header => Object.hasOwn(NAME_HEADERS, header)).length !== 1) continue;
+    const hasNumber = headers.includes('NO');
+    const hasPersonalNumber = headers.includes('PERSONAL NUMBER');
+    const score = Number(hasPersonalNumber) * 2 + Number(hasNumber);
+    if (!best || score > best.score) best = { row: index + 1, score };
+    if (score === 3) break;
+  }
+  if (!best) throw new Error(`Baris judul otomatis tidak ditemukan pada ${limit} baris awal. Isi nomor baris judul secara manual.`);
+  return best.row;
+}
+
+export function tableRecords(table: string[][], requestedHeaderRow: number): RecordRow[] {
   if (table.length > LIMITS.sourceRows) throw new Error(`Batas data ${LIMITS.sourceRows} baris sumber. Pecah berkas terlebih dahulu.`);
+  const headerRow = requestedHeaderRow === 0 ? detectHeaderRow(table) : requestedHeaderRow;
+  if (!Number.isInteger(headerRow) || headerRow < 1 || headerRow > table.length) throw new Error('Nomor baris judul berada di luar data. Gunakan 0 untuk deteksi otomatis.');
   const headers = headersOf(table[headerRow - 1]);
   if (headers.length > LIMITS.columns) throw new Error(`Maksimal ${LIMITS.columns} kolom.`);
+  const nameHeader = headers.find(header => Object.hasOwn(NAME_HEADERS, header))!;
   const records: RecordRow[] = [];
   let rosterEvent = '';
   if (headers.includes('PERSONAL NUMBER') && headers.includes('NO')) {
@@ -55,6 +76,8 @@ export function tableRecords(table: string[][], headerRow: number): RecordRow[] 
       if (header) values[header] = value;
     }
     if (rosterEvent && !values.BATCH_LABEL) values.BATCH_LABEL = rosterEvent;
+    const otherValues = Object.entries(values).filter(([header, value]) => header !== nameHeader && header !== 'BATCH_LABEL' && value.trim());
+    if (!values[nameHeader]?.trim() && otherValues.length === 1 && otherValues[0]![0] === 'NO') continue;
     records.push({ values, source: index + 1 });
   }
   return records;
@@ -123,11 +146,12 @@ export function parseDelimited(text: string, delimiter?: string): string[][] {
   return rows;
 }
 
-export function parsePdfText(text: string, headerRow = 1): RecordRow[] {
+export function parsePdfText(text: string, headerRow = 0): RecordRow[] {
   const lines = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
   if (!lines.length) throw new Error('PDF tidak memiliki lapisan teks. PDF hasil pindai / OCR tidak didukung di browser.');
-  if (lines[headerRow - 1]?.includes('\t')) return tableRecords(lines.map(line => line.split('\t')), headerRow);
-  if (headerRow !== 1) throw new Error('PDF kolom:nilai memakai baris judul 1. Pilihan baris judul hanya untuk PDF tabel.');
+  if (headerRow === 0 && lines.some(line => line.includes('\t'))) return tableRecords(lines.map(line => line.split('\t')), 0);
+  if (headerRow !== 0 && lines[headerRow - 1]?.includes('\t')) return tableRecords(lines.map(line => line.split('\t')), headerRow);
+  if (headerRow !== 0 && headerRow !== 1) throw new Error('PDF kolom:nilai memakai baris judul 1. Pilihan baris judul hanya untuk PDF tabel.');
   const records: RecordRow[] = [];
   let values: Record<string, string> = Object.create(null), start = 1;
   const flush = () => {
@@ -148,16 +172,16 @@ export function parsePdfText(text: string, headerRow = 1): RecordRow[] {
 }
 
 export const FIELDS = [
-  { key: 'name', label: 'NAMA', x: 148.5, y: 100.15, size: 22.5, weight: 700, top: 72, bottom: 110 },
-  { key: 'event', label: 'BATCH_LABEL', x: 148.5, y: 154.65, size: 14, weight: 400, top: 125, bottom: 167 },
-  { key: 'footer', label: 'LOKASI_TANGGAL', x: 148.5, y: 191.35, size: 8.5, weight: 700, top: 174, bottom: 201 },
+  { key: 'name', label: 'NAMA', x: 620, y: 420, size: 90, weight: 700, top: 335, bottom: 445, maxWidth: 1050, cover: { x: 350, y: 335, width: 540, height: 100, color: '#ffffff' }, color: '#0857c3' },
+  { key: 'event', label: 'BATCH_LABEL', x: 620, y: 560, size: 56, weight: 400, top: 500, bottom: 620, maxWidth: 1000, cover: { x: 445, y: 505, width: 350, height: 100, color: '#ffffff' }, color: '#0857c3' },
+  { key: 'footer', label: 'LOKASI_TANGGAL', x: 620, y: 802, size: 34, weight: 700, top: 760, bottom: 825, maxWidth: 650, cover: { x: 505, y: 758, width: 230, height: 56, color: '#71c5e8' }, color: '#0857c3' },
 ] as const;
 
 export function fitField(field: typeof FIELDS[number], bounds: { left: number; right: number; top: number; bottom: number }): number {
   const center = (field.top + field.bottom) / 2;
   const halfWidth = Math.max(field.x - bounds.left, bounds.right - field.x);
   const halfHeight = Math.max(center - bounds.top, bounds.bottom - center);
-  const scale = Math.min(1, 129 / halfWidth, (field.bottom - center) / halfHeight);
+  const scale = Math.min(1, field.maxWidth / (2 * halfWidth), (field.bottom - center) / halfHeight);
   if (!Number.isFinite(scale) || scale < 0.5) throw new Error(`Teks ${field.label} terlalu panjang untuk template. Ringkas teks atau tambahkan baris baru.`);
   return scale;
 }

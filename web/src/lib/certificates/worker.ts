@@ -1,7 +1,7 @@
 import * as XLSX from 'xlsx';
 import { PDFDocument } from 'pdf-lib';
 import { zipSync } from 'fflate';
-import { LIMITS, certificatesFromRecords, outputStem, parseDelimited, parsePdfText, tableRecords, validateWorkbookArchive, type Certificate, type Options } from './core';
+import { LIMITS, TEMPLATE_SIZE, certificatesFromRecords, outputStem, parseDelimited, parsePdfText, tableRecords, validateWorkbookArchive, type Certificate, type Options } from './core';
 import type { WorkerRequest } from './protocol';
 import { deferred } from '../deferred.js';
 
@@ -13,6 +13,7 @@ let pdfText = '';
 let rows: Certificate[] = [];
 let options: Options;
 let files: Record<string, Uint8Array> = Object.create(null);
+let mergedPdf: PDFDocument | null = null;
 let batchBytes = 0, batchCount = 0, part = 0, index = 0;
 let resume: (() => void) | null = null;
 
@@ -56,33 +57,39 @@ function requestRender(): void {
 
 async function acceptPng(buffer: ArrayBuffer): Promise<void> {
   const png = new Uint8Array(buffer);
-  const stem = outputStem(rows[index].name, index);
-  const next: Record<string, Uint8Array> = Object.create(null);
-  if (options.format !== 'pdf') next[`${stem}.png`] = png;
   if (options.format !== 'png') {
-    const document = await PDFDocument.create();
-    const image = await document.embedPng(png);
-    // Same 794 × 566 raster and 200 DPI physical size as the former web generator.
-    const page = document.addPage([794 / 200 * 72, 566 / 200 * 72]);
+    mergedPdf ??= await PDFDocument.create();
+    const image = await mergedPdf.embedPng(png);
+    const page = mergedPdf.addPage([TEMPLATE_SIZE.width / 200 * 72, TEMPLATE_SIZE.height / 200 * 72]);
     page.drawImage(image, { x: 0, y: 0, width: page.getWidth(), height: page.getHeight() });
-    next[`${stem}.pdf`] = await document.save();
   }
-  const size = Object.values(next).reduce((sum, bytes) => sum + bytes.byteLength, 0);
-  if (size > LIMITS.batchBytes) throw new Error(`Sertifikat ${index + 1} melebihi batas unduhan 16 MiB.`);
-  if (batchCount && batchBytes + size > LIMITS.batchBytes) await flushBatch();
-  Object.assign(files, next);
-  batchBytes += size;
-  batchCount++;
+  if (options.format !== 'pdf') {
+    const next: Record<string, Uint8Array> = { [`${outputStem(rows[index].name, index)}.png`]: png };
+    const size = Object.values(next).reduce((sum, bytes) => sum + bytes.byteLength, 0);
+    if (size > LIMITS.batchBytes) throw new Error(`Sertifikat ${index + 1} melebihi batas unduhan 16 MiB.`);
+    if (batchCount && batchBytes + size > LIMITS.batchBytes) await flushBatch();
+    Object.assign(files, next);
+    batchBytes += size;
+    batchCount++;
+  }
   index++;
   port.postMessage({ type: 'progress', completed: index, total: rows.length });
-  if (batchCount >= LIMITS.batchCount || index === rows.length) await flushBatch();
-  if (index < rows.length) requestRender();
-  else {
-    rows = [];
-    source = null;
-    pdfText = '';
-    port.postMessage({ type: 'done', total: index, parts: part });
+  if (options.format !== 'pdf' && (batchCount >= LIMITS.batchCount || index === rows.length)) await flushBatch();
+  if (index < rows.length) { requestRender(); return; }
+  const total = index;
+  if (mergedPdf) {
+    const bytes = await mergedPdf.save();
+    const copy = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+    const { promise, resolve } = deferred<void>();
+    resume = resolve;
+    port.postMessage({ type: 'pdf', buffer: copy, total }, [copy]);
+    await promise;
+    mergedPdf = null;
   }
+  rows = [];
+  source = null;
+  pdfText = '';
+  port.postMessage({ type: 'done', total, parts: part, format: options.format });
 }
 
 port.onmessage = async ({ data }: MessageEvent<WorkerRequest>) => {

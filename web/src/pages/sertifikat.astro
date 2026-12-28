@@ -9,7 +9,7 @@ const limit = new Intl.NumberFormat('id-ID').format(LIMITS.rows);
     <header class="page-head page-enter">
       <div>
         <h1 class="page-title">Generator Sertifikat</h1>
-        <p class="page-intro">Buat sertifikat massal dari template SVG dan data XLSX, XLS, CSV, atau PDF berlapis teks. Berkas diproses lokal di browser dan tidak diunggah.</p>
+        <p class="page-intro">Buat sertifikat massal dari template PNG 1240 × 886 dan data XLSX, XLS, CSV, atau PDF berlapis teks. Semua sertifikat PDF digabung dalam satu berkas. Berkas diproses lokal di browser dan tidak diunggah.</p>
       </div>
     </header>
 
@@ -22,13 +22,7 @@ const limit = new Intl.NumberFormat('id-ID').format(LIMITS.rows);
             Berkas data (XLSX, XLS, CSV, atau PDF berlapis teks; maksimal 10 MiB, {limit} peserta)
             <input class="ui-input file-input" type="file" name="data" accept=".xlsx,.xls,.csv,.pdf" required />
           </label>
-          <label class="ui-field">
-            Template SVG
-            <select class="ui-input" name="template">
-              <option value="Template-clean.svg">Template Bersih (Default)</option>
-              <option value="Template.svg">Template Lengkap</option>
-            </select>
-          </label>
+          <p class="ui-field template-note">Template PNG asli 1240 × 886 piksel digunakan tanpa mengubah resolusi. Hasil PDF berisi satu halaman per peserta dalam satu berkas; keluaran PNG tetap diunduh sebagai ZIP.</p>
           <label class="ui-field">
             Format keluaran
             <select class="ui-input" name="format">
@@ -44,8 +38,8 @@ const limit = new Intl.NumberFormat('id-ID').format(LIMITS.rows);
             </select>
           </label>
           <label class="ui-field">
-            Nomor baris judul
-            <input class="ui-input" type="number" name="headerRow" value="1" min="1" max="10000" step="1" />
+            Baris judul (0 = otomatis)
+            <input class="ui-input" type="number" name="headerRow" value="0" min="0" max="10000" step="1" />
           </label>
           <label class="ui-field">
             Label kegiatan (opsional)

@@ -1,7 +1,28 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
-import { certificatesFromRecords, fitField, parseDelimited, parsePdfText, tableRecords, validateWorkbookArchive, FIELDS } from './core';
+import { certificatesFromRecords, detectHeaderRow, fitField, parseDelimited, parsePdfText, tableRecords, validateWorkbookArchive, FIELDS, TEMPLATE_SIZE } from './core';
 
 describe('certificate records', () => {
+  test('automatically detects the onboarding roster header after its batch preamble', () => {
+    const table = [
+      ['DAFTAR PESERTA PENDIDIKAN'],
+      ['PENDIDIKAN ONBOARDING TELLER'],
+      ['BATCH 021/2026'],
+      ['Kode Pelatihan', 'Tanggal Self Learning'],
+      ['TR-001', '01 s.d 30 Desember 2026'],
+      ['LINK KONFIRMASI KEHADIRAN:'],
+      [],
+      [],
+      [],
+      ['NO', 'PERSONAL NUMBER', 'NAMA', 'LOKASI_TANGGAL'],
+      ['1', 'TEST-001', 'Peserta Uji A', ''],
+      ['2', 'TEST-002', 'Peserta Uji B', ''],
+    ];
+    expect(detectHeaderRow(table)).toBe(10);
+    const records = tableRecords(table, 0);
+    expect(records.map(record => record.values.NAMA)).toEqual(['Peserta Uji A', 'Peserta Uji B']);
+    expect(records[0]).toMatchObject({ source: 11, values: { BATCH_LABEL: ['PENDIDIKAN ONBOARDING TELLER', 'BATCH 021/2026'].join(String.fromCharCode(10)) } });
+  });
   test('absolute header row, roster preamble, and defaults are preserved', () => {
     const rows = tableRecords([
       ['DAFTAR PESERTA'], ['Kegiatan'], ['BATCH 014'], ['NO', 'PERSONAL NUMBER', 'NAMA', 'LOKASI_TANGGAL'], ['1', '7', 'Ani', '']
@@ -12,8 +33,9 @@ describe('certificate records', () => {
   });
 
   test('blank rows can be skipped only when every value is empty; missing names fail', () => {
-    expect(tableRecords([['NAMA'], [''], ['Ani']], 1).map(r => r.values.NAMA)).toEqual(['Ani']);
+    expect(tableRecords([['NO', 'NAMA', 'BATCH_LABEL'], ['1', 'Ani', 'Batch'], ['2', '', 'Batch']], 1).map(r => r.values.NAMA)).toEqual(['Ani']);
     expect(() => certificatesFromRecords([{ values: { NAMA: ' ' }, source: 3 }], { event: 'x', footer: 'y' })).toThrow(/NAMA kosong/);
+    expect(() => certificatesFromRecords(tableRecords([['NO', 'NAMA', 'CATATAN'], ['1', '', 'data peserta']], 1), { event: 'x', footer: 'y' })).toThrow(/NAMA kosong/);
     expect(() => tableRecords([['NAMA', 'NAMA'], ['Ani', 'Ani']], 1)).toThrow(/Kolom berulang/);
   });
 
@@ -28,9 +50,16 @@ describe('certificate records', () => {
     expect(() => parsePdfText('NAMA: Ani\nNAMA: Budi')).toThrow(/berulang/);
   });
 
-  test('overlong template text is rejected at the matching legacy threshold', () => {
-    expect(() => fitField(FIELDS[0], { left: 0, right: 297.75, top: 91.1, bottom: 2000 })).toThrow(/terlalu panjang/);
-    expect(fitField(FIELDS[0], { left: 140, right: 157, top: 90, bottom: 101 })).toBe(1);
+  test('keeps the supplied PNG template at its native dimensions', () => {
+    const png = readFileSync(new URL('./assets/Template.png', import.meta.url));
+    expect(png.readUInt32BE(16)).toBe(TEMPLATE_SIZE.width);
+    expect(png.readUInt32BE(20)).toBe(TEMPLATE_SIZE.height);
+    expect(TEMPLATE_SIZE).toEqual({ width: 1240, height: 886 });
+  });
+
+  test('fits text within the PNG template field bounds', () => {
+    expect(() => fitField(FIELDS[0], { left: 0, right: 2000, top: 380, bottom: 400 })).toThrow(/terlalu panjang/);
+    expect(fitField(FIELDS[0], { left: 615, right: 625, top: 380, bottom: 400 })).toBe(1);
   });
 
   test('declared XLSX expanded size is checked before parser allocation', () => {
