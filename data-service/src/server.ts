@@ -198,7 +198,8 @@ async function computeMetrics(db: DB): Promise<{ columns: string[]; available: s
   const raw = await getSetting(db, 'analysis_metrics');
   let stored: string[] | null = null;
   if (raw) { try { const p = JSON.parse(raw); stored = Array.isArray(p) ? p.map(String) : Array.isArray(p?.columns) ? p.columns.map(String) : null; } catch { stored = null; } }
-  const columns = stored ? stored.filter((c) => available.includes(c)) : available.filter((c) => /status/i.test(c));
+  const configured = stored?.filter((c) => available.includes(c)) ?? [];
+  const columns = configured.length ? configured : available.filter((c) => /status/i.test(c));
   return { columns, available };
 }
 async function settingsObject(db: DB): Promise<Record<string, string | null>> {

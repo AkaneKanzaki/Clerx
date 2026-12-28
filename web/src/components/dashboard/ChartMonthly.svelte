@@ -11,9 +11,12 @@
     statusColumns: string[];
     status: 'Belum' | 'Terisi';
     onSelectBar: (period: string, column: string) => void;
+    autoFallback: boolean;
+    onStatusFallback: (status: 'Belum' | 'Terisi') => void;
+    onInitialProbeComplete: () => void;
   }
 
-  let { dataset, urlState, statusColumns, status, onSelectBar }: Props = $props();
+  let { dataset, urlState, statusColumns, status, onSelectBar, autoFallback, onStatusFallback, onInitialProbeComplete }: Props = $props();
 
   type QueryRow = { period: string; [alias: string]: string | number | null };
 
@@ -127,23 +130,35 @@
   }
 
   const doFetch = debounce(async (ac: AbortController) => {
+    const fetchStatus = (value: 'Belum' | 'Terisi') => Promise.all(statusColumns.map(column => {
+      const spec = buildQuerySpec(dataset.id, {
+        ...urlState,
+        groupBy: [column],
+        measures: [{ fn: 'count', as: 'rows' }],
+        filters: [...urlState.filters, { col: column, op: 'eq', value }],
+      });
+      return apiFetch<QueryRow[]>(`/api/datasets/${dataset.id}/query`, {
+        method: 'POST', body: { ...spec, limit: 5000 }, signal: ac.signal,
+      });
+    }));
     try {
-      const data = await Promise.all(statusColumns.map(column => {
-        const spec = buildQuerySpec(dataset.id, {
-          ...urlState,
-          groupBy: [column],
-          measures: [{ fn: 'count', as: 'rows' }],
-          filters: [...urlState.filters, { col: column, op: 'eq', value: status }],
-        });
-        return apiFetch<QueryRow[]>(`/api/datasets/${dataset.id}/query`, {
-          method: 'POST', body: { ...spec, limit: 5000 }, signal: ac.signal,
-        });
-      }));
+      let data = await fetchStatus(status);
+      if (autoFallback && status === 'Belum' && data.every(rows => rows.length === 0)) {
+        const completed = await fetchStatus('Terisi');
+        if (ac.signal.aborted) return;
+        if (completed.some(rows => rows.length > 0)) {
+          onStatusFallback('Terisi');
+          return;
+        }
+      }
       if (!ac.signal.aborted) applyChart(data);
     } catch (err) {
       if (!ac.signal.aborted && !isAbort(err)) error = errorMessage(err);
     } finally {
-      if (!ac.signal.aborted) loading = false;
+      if (!ac.signal.aborted) {
+        loading = false;
+        if (autoFallback) onInitialProbeComplete();
+      }
     }
   }, 150);
 
@@ -231,7 +246,8 @@
     <p class="ui-notice error" role="alert">{error}</p>
   {:else if periods.length === 0}
     <div class="chart-status">
-      <strong>Tidak ada data untuk status ini.</strong>
+      <strong>Tidak ada baris berstatus “{status}” di seluruh data.</strong>
+      <span>Pilih “{status === 'Belum' ? 'Sudah terisi' : 'Belum terisi'}” untuk melihat status lainnya.</span>
     </div>
   {/if}
 

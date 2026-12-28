@@ -9,6 +9,7 @@ import { HttpError } from './errors.js';
 const MAX_COLUMNS = 500;
 const MAX_CELL = 16_384;
 const MAX_RECORD = 1024 * 1024;
+const EMPTY_SCALAR_PLACEHOLDER = /^(?:-|–|—|n\/a|na|null|nil)$/i;
 export function cancelled(signal?: AbortSignal): void {
   if (signal?.aborted) throw new HttpError(409, 'Pekerjaan dibatalkan');
 }
@@ -203,7 +204,8 @@ function dateValue(text: string, options: ImportPreviewOptions, timestamp: boole
 
 export function convertValue(value: unknown, column: ColumnDefinition, options: ImportPreviewOptions): string | number | boolean | null {
   const text = value === null || value === undefined ? '' : String(value).trim();
-  if (!text) {
+  const nullableScalar = column.type !== 'VARCHAR';
+  if (!text || (nullableScalar && EMPTY_SCALAR_PLACEHOLDER.test(text))) {
     if (column.required) throw new Error('Nilai wajib diisi');
     return null;
   }

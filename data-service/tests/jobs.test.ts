@@ -202,7 +202,31 @@ describe('tus uploads', () => {
   });
 });
 
-describe('staged imports', () => {
+ describe('staged imports', () => {
+  test('keeps every row with a blank chart date and null numeric placeholders', async () => {
+    const h = await start();
+    const uploadId = await tusUpload(h, 'ID,Tanggal,Amount,Secret\nA1,2026-01-01,-,one\nA2,,20,two\nA3,2026-01-03,5,three');
+    const staged = await stageImport(h, uploadId, {
+      datasetName: 'Training with blank chart date', mode: 'replace', columns,
+      dateColumn: 'Tanggal', keys: ['ID'],
+    });
+    assert.equal(staged.rowsRead, 3);
+    assert.equal(staged.rowsAccepted, 3);
+    assert.equal(staged.rowsRejected, 0);
+    const dataset = staged.dataset ?? staged.result.datasetId;
+    const dry = await json(await fetch(`${h.base}/api/datasets/${dataset}/imports/${staged.id}/dry-run`, {
+      method: 'POST', headers: headers({ 'content-type': 'application/json' }), body: '{}',
+    }));
+    assert.equal(dry.rowsToInsert, 3);
+    assert.equal(dry.rowsToReject, 0);
+    const confirmed = await confirmImport(h, staged);
+    assert.equal(confirmed.rowsAccepted, 3);
+    assert.equal(confirmed.rowsRejected, 0);
+    const stored = await h.store.read(db => db.all(`SELECT count(*) AS total, count(*) FILTER (WHERE \"Tanggal\" IS NULL) AS missing_dates, count(*) FILTER (WHERE \"Amount\" IS NULL) AS blank_amounts FROM ${quote(dataset)}`));
+    assert.equal(Number(stored[0]?.total), 3);
+    assert.equal(Number(stored[0]?.missing_dates), 1);
+    assert.equal(Number(stored[0]?.blank_amounts), 1);
+  });
   test('previews, rejects invalid rows, supports append/upsert, stale guard and idempotent confirm', async () => {
     const h = await start();
     const initial = [

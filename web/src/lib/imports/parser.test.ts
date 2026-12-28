@@ -4,6 +4,7 @@ import * as XLSX from 'xlsx';
 import type { ImportPreviewOptions } from '@sistem-informasi/shared';
 import {
   IMPORT_LIMITS,
+  defaultDateColumn,
   RequestGate,
   buildPreparedCsv,
   buildPreview,
@@ -72,6 +73,63 @@ test('a malformed first header can be corrected by selecting the actual header r
   const preview = buildPreview(source, options({ headerRow: 3 }));
   assert.deepEqual(preview.sourceColumns, ['Tanggal', 'Kode Pelatihan']);
   assert.equal(preview.rowCount, 1);
+});
+
+test('auto header prefers semantic labels when a report header is narrower than data rows', () => {
+  const headers = ['Keterangan', 'Jumlah Kode Pelatihan', 'Tanggal', 'Kode Pelatihan', 'Nama Program', ...Array.from({ length: 19 }, (_, i) => `Kolom ${i + 1}`)];
+  const first = ['-', '-', '2026-12-01', 'TR-001', 'Onboarding Customer Service', ...Array.from({ length: 20 }, () => 'Belum')];
+  const second = ['-', '-', '2026-12-02', 'TR-002', 'Program B', ...Array.from({ length: 20 }, () => 'Terisi')];
+  const preview = buildPreview([headers, first, second], options({ headerRow: 0 }));
+  assert.equal(preview.sourceColumns[0], 'Keterangan');
+  assert.equal(preview.sourceColumns[2], 'Tanggal');
+  assert.equal(preview.sourceColumns[3], 'Kode Pelatihan');
+  assert.equal(preview.rowCount, 2);
+  assert.equal(preview.columns[2]?.role, 'date');
+});
+
+test('auto header selects the exact Clerx report header before rows with dates and training codes', () => {
+  const headers = [
+    'Bulan', 'Tanggal', 'Kopro', 'Kode Pelatihan', 'Nama Program', 'Classkeeper', 'Anggaran', 'ATK',
+    'Catering', 'Honor', 'Status Honor', 'Lainnya', 'Penginapan', 'Provider', 'SPJ', 'Sewa', 'Uang Saku',
+    'Status Uang Saku', 'Grand Total', 'Keterangan', 'B Honor', 'B Uang Saku', 'Catatan LIO',
+  ];
+  const source = [
+    ['LAPORAN ANALISIS DATA PEKERJA DAN ANGGARAN'],
+    headers,
+    ['Desember', '2026-12-01', 'D-EU59-94', '06-D-EU59-94-020-2026', 'Onboarding Customer Service', 'Amey / Vania', '19,000,000', '-', '-', '-', 'Belum', '-', '-', 'Provider A', '-', '-', '7,000,000', 'Belum', '26,000,000', 'Honor & Uang Saku belum', '-', '-', 'Catatan'],
+    ['Desember', '2026-12-02', 'D-EU59-95', '06-D-EU59-95-020-2026', 'Program B', 'Budi', '5,000,000', '-', '-', '-', 'Terisi', '-', '-', 'Provider B', '-', '-', '2,000,000', 'Belum', '7,000,000', 'Keterangan lain', '-', '-', 'Catatan 2'],
+  ];
+  const preview = buildPreview(source, options({ headerRow: 0 }));
+  assert.deepEqual(preview.sourceColumns, headers);
+  assert.equal(preview.rowCount, 2);
+  assert.equal(preview.previewRows[0]?.[3], '06-D-EU59-94-020-2026');
+  assert.equal(preview.columns.find(column => column.name === 'Tanggal')?.role, 'date');
+  assert.equal(preview.columns.find(column => column.name === 'Status Honor')?.role, 'dimension');
+  assert.equal(preview.columns.find(column => column.name === 'Status Uang Saku')?.role, 'dimension');
+});
+
+test('known report marks blank and duplicate extra headers as ignored', () => {
+  const headers = [
+    'Bulan', 'Tanggal', 'Kopro', 'Kode Pelatihan', 'Nama Program', 'Classkeeper', 'Anggaran', 'ATK',
+    'Catering', 'Honor', 'Status Honor', 'Lainnya', 'Penginapan', 'Provider', 'SPJ', 'Sewa', 'Uang Saku',
+    'Status Uang Saku', 'Grand Total', 'Keterangan', 'B Honor', 'B Uang Saku', 'Catatan LIO',
+    'column_24', 'ATK_2', 'Catering_2', 'Lainnya_2', 'Penginapan_2', 'Provider_2', 'SPJ_2', 'Sewa_2',
+  ];
+  const columns = inferColumns(headers, [headers.map((_, index) => String(index + 1))], options());
+  assert.equal(columns.filter(column => column.role !== 'ignore').length, 23);
+  assert.deepEqual(columns.slice(23).map(column => column.role), Array(8).fill('ignore'));
+});
+
+test('type inference ignores dash placeholders before numeric values', () => {
+  const columns = inferColumns(['Jumlah Kode Pelatihan'], [['-'], ['—'], ['7,000,000'], ['2,000,000']], options());
+  assert.equal(columns[0]?.type, 'DOUBLE');
+  assert.equal(columns[0]?.role, 'measure');
+});
+
+test('dashboard date defaults to Tanggal when both Bulan and Tanggal are dates', () => {
+  const columns = inferColumns(['Bulan', 'Tanggal'], [['2026-12-01', '2026-12-05']], options());
+  assert.deepEqual(columns.map(column => column.role), ['date', 'date']);
+  assert.equal(defaultDateColumn(columns), 'Tanggal');
 });
 
 test('automatic header detection skips one-column report preambles and finds the table', () => {

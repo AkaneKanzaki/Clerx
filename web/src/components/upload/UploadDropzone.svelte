@@ -4,7 +4,7 @@
   import { apiFetch, errorMessage, ApiError, isAbort } from '../../lib/state/api.js';
   import type { ColumnDefinition, ImportPreviewOptions, JobStatus, DryRun } from '@sistem-informasi/shared';
   import { ImportPreviewError, LocalImportSession, type ImportPreviewData } from '../../lib/imports/client.js';
-  import { NORMALIZED_TRANSPORT_OPTIONS, assertBrowserFileSize, type PreparedColumn } from '../../lib/imports/core.js';
+  import { NORMALIZED_TRANSPORT_OPTIONS, assertBrowserFileSize, defaultDateColumn, type PreparedColumn } from '../../lib/imports/core.js';
 
   interface Props {
     targetDatasetId?: string;
@@ -142,7 +142,7 @@
       phase: 'schema' as const,
       preview: { sheets: data.sheets, sourceColumns: data.sourceColumns, columns, previewRows: data.previewRows, rowCount: data.rowCount },
       columns,
-      dateColumn: columns.find(col => col.role === 'date')?.name ?? null,
+      dateColumn: defaultDateColumn(columns),
       keys: card.keys.length > 0
         ? card.keys.filter(k => columns.some(col => col.name === k && col.role !== 'ignore'))
         : defaultKeys,
@@ -312,7 +312,7 @@
         const colName = columns[idx]?.name;
         if (colName && c.mode === 'upsert' && !keys.includes(colName)) keys = [...keys, colName];
       }
-      return { ...c, columns, dateColumn: columns.find(column => column.role === 'date' && !column.removed)?.name ?? null, keys };
+      return { ...c, columns, dateColumn: c.dateColumn && columns.some(column => column.name === c.dateColumn && column.role === 'date' && !column.removed) ? c.dateColumn : defaultDateColumn(columns.filter(column => !column.removed)), keys };
     });
   }
 
@@ -330,7 +330,7 @@
       if (c.id !== cardId) return c;
       const columns = c.columns.map((col, i) => i === idx ? { ...col, role: 'ignore' as const, removed: true } : col);
       const keys = c.keys.filter(k => columns.some(col => col.name === k && !col.removed && col.role !== 'ignore'));
-      return { ...c, columns, dateColumn: columns.find(column => column.role === 'date' && !column.removed)?.name ?? null, keys, errorMsg: null };
+      return { ...c, columns, dateColumn: c.dateColumn && columns.some(column => column.name === c.dateColumn && column.role === 'date' && !column.removed) ? c.dateColumn : defaultDateColumn(columns.filter(column => !column.removed)), keys, errorMsg: null };
     });
   };
 
@@ -865,7 +865,11 @@
         <!-- Preview table -->
         {#if card.preview.previewRows.length > 0}
           <div class="preview-wrap">
-            <h3 class="section-title">Sampel data</h3>
+            <h3 class="section-title">Pratinjau {card.preview.previewRows.length.toLocaleString('id-ID')} dari {card.preview.rowCount.toLocaleString('id-ID')} baris</h3>
+            <p class="preview-note">Pratinjau hanya menampilkan contoh; seluruh {card.preview.rowCount.toLocaleString('id-ID')} baris tetap diproses.</p>
+            {#if card.dateColumn}
+              <p class="preview-note">Baris tanpa tanggal tetap disimpan, tetapi tidak muncul pada grafik waktu.</p>
+            {/if}
             <div class="ui-scroll preview-scroll" role="region" aria-label="Sampel baris" tabindex="0">
               <table class="ui-table preview-table">
                 <thead>
@@ -966,6 +970,7 @@
   .progress-meta, .status-msg { color: var(--text-muted); font-variant-numeric: tabular-nums; margin: 0; }
   .btn--danger { color: var(--error); }
   .section-title { margin: 0 0 0.5rem; font-size: 1rem; }
+  .preview-note { margin: 0 0 0.5rem; color: var(--text-muted); font-size: 0.875rem; }
   .parse-options { border-block: 1px solid var(--border); }
   .parse-options summary { padding: 0.65rem 0.15rem; color: var(--primary); cursor: pointer; font-weight: 700; }
   .options-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 0.7rem; padding-bottom: 0.85rem; }

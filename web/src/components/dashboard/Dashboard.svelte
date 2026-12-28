@@ -64,6 +64,7 @@
   // ----- URL State ------------------------------------------------------------
   const initialParams = new URLSearchParams(initialSearch);
   let urlState = $state<DashboardUrlState>({ ...readDashboardUrl(initialParams), measures: [] });
+  let allowInitialStatusFallback = $state(true);
 
   $effect(() => {
     return onUrlPop((params) => {
@@ -81,7 +82,7 @@
   let diagnosisView = $state<(typeof diagnosisViews)[number]['id']>('Belum');
   const statusColumns = $derived(analysisMetrics.filter(name =>
     (name === 'Status Honor' || name === 'Status Uang Saku') && availableDimensions.includes(name)));
-  const visualState = $derived({ ...urlState, grain: trendGrain, measures: [], groupBy: [] });
+  const statusChartState = $derived({ ...urlState, grain: trendGrain, from: '0001-01-01', to: '9999-12-31', filters: [], measures: [], groupBy: [] });
   const trainingCode = 'Kode Pelatihan';
   const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta' }).format(new Date());
   let scheduleMonth = $state(today.slice(0, 7));
@@ -182,12 +183,12 @@
   let statusRows = $state<Record<string, unknown>[]>([]);
   let statusLoading = $state(false);
   let statusError = $state('');
-  const activeStatusSelection = $derived(statusSelection?.state === visualState && statusSelection.status === diagnosisView ? statusSelection : undefined);
+  const activeStatusSelection = $derived(statusSelection?.state === statusChartState && statusSelection.status === diagnosisView ? statusSelection : undefined);
 
   function selectStatusBar(period: string, column: string) {
     if (diagnosisView === 'running') return;
     statusSelection = activeStatusSelection?.period === period && activeStatusSelection.column === column
-      ? undefined : { period, column, status: diagnosisView, state: visualState };
+      ? undefined : { period, column, status: diagnosisView, state: statusChartState };
   }
 
   let detailPanel: HTMLElement | undefined;
@@ -589,6 +590,7 @@
     <div class="grain-toggle" role="group" aria-label="Tampilan grafik">
       {#each diagnosisViews as view (view.id)}
         <button type="button" class="grain-btn control-motion" aria-pressed={diagnosisView === view.id} onclick={() => {
+          allowInitialStatusFallback = false;
           if (diagnosisView !== view.id) statusSelection = undefined;
           diagnosisView = view.id;
         }}>{view.label}</button>
@@ -602,7 +604,21 @@
       </div>
       <div class="chart-box">
         {#key `${diagnosisView}:${trendGrain}`}
-          <ChartMonthly {dataset} {statusColumns} status={diagnosisView} urlState={visualState} onSelectBar={selectStatusBar} />
+          <ChartMonthly
+            {dataset}
+            {statusColumns}
+            status={diagnosisView}
+            urlState={statusChartState}
+            onSelectBar={selectStatusBar}
+            autoFallback={allowInitialStatusFallback}
+            onStatusFallback={(nextStatus) => {
+              if (!allowInitialStatusFallback) return;
+              allowInitialStatusFallback = false;
+              statusSelection = undefined;
+              diagnosisView = nextStatus;
+            }}
+            onInitialProbeComplete={() => { allowInitialStatusFallback = false; }}
+          />
         {/key}
       </div>
     {:else if metricConfigLoading}

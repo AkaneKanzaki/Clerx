@@ -147,6 +147,10 @@ test('column mutation, rollback restores schema, and old versions can be deleted
 });
 
 test('settings and metrics are persisted', async () => {
+  const clear = await api('/api/admin/analysis-metrics', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ columns: [] }) });
+  assert.equal(clear.status, 200);
+  const defaults = await json<{ columns: string[] }>(await api('/api/analysis-metrics'));
+  assert.deepEqual(defaults.columns, ['Status Honor']);
   const put = await api('/api/admin/analysis-metrics', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ columns: ['Status Honor'] }) });
   assert.equal(put.status, 200, await put.clone().text());
   const metrics = await json<{ columns: string[]; available: string[] }>(await api('/api/analysis-metrics'));

@@ -135,6 +135,12 @@ export function decodeImportText(bytes: Uint8Array, encoding: ImportPreviewOptio
 
 // ── Headers & table extraction ──────────────────────────────────────────────
 
+/** Prefer the explicit calendar date over a month-label date when both exist. */
+export function defaultDateColumn(columns: readonly ColumnDefinition[]): string | null {
+  const dates = columns.filter(column => column.role === 'date');
+  return dates.find(column => normalizeHeaderName(column.name) === 'tanggal')?.name ?? dates[0]?.name ?? null;
+}
+
 /**
  * Predictable source names: trimmed; an empty header becomes `column_<n>`
  * (1-based position); a duplicate gets `_2`, `_3`, … appended until unique,
@@ -154,6 +160,20 @@ export function normalizeSourceHeaders(rawHeaders: readonly string[]): string[] 
   });
 }
 
+function normalizeHeaderName(value: string): string {
+  return value.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+const REPORT_HEADER_NAMES = new Set([
+  'Bulan', 'Tanggal', 'Kopro', 'Kode Pelatihan', 'Nama Program', 'Classkeeper', 'Anggaran', 'ATK',
+  'Catering', 'Honor', 'Status Honor', 'Lainnya', 'Penginapan', 'Provider', 'SPJ', 'Sewa', 'Uang Saku',
+  'Status Uang Saku', 'Grand Total', 'Keterangan', 'B Honor', 'B Uang Saku', 'Catatan LIO',
+].map(normalizeHeaderName));
+
+function isKnownReportHeader(cells: readonly string[]): boolean {
+  return cells.reduce((count, cell) => count + Number(REPORT_HEADER_NAMES.has(normalizeHeaderName(cell))), 0) >= 8;
+}
+
 /**
  * Guess the first row of the actual table after title/metadata preambles.
  * A multi-column row must be followed by at least one more nonblank row with
@@ -162,12 +182,45 @@ export function normalizeSourceHeaders(rawHeaders: readonly string[]): string[] 
  * Returns a 1-based row number so 0 can remain the client-side auto sentinel.
  */
 export function detectHeaderRow(sourceRows: readonly (readonly string[])[]): number {
-  const rows = sourceRows.slice(0, 200).map((row, index) => {
-    let width = row.length;
-    while (width > 0 && String(row[width - 1] ?? '').trim() === '') width--;
-    return { index, width };
+  const rows = sourceRows.slice(0, 200).map((cells, index) => {
+    let width = cells.length;
+    while (width > 0 && String(cells[width - 1] ?? '').trim() === '') width--;
+    return { index, width, cells: cells.slice(0, width).map(cell => String(cell ?? '').trim()) };
   }).filter(row => row.width > 0);
   if (!rows.length) throw new Error('Berkas tidak berisi baris data.');
+
+  const semanticCandidates = rows.filter((row, index) => row.width > 1 && rows[index + 1] !== undefined && rows[index + 1]!.width > 1);
+  let bestReportHeader: { index: number; matches: number } | undefined;
+  for (const row of semanticCandidates) {
+    const matches = row.cells.reduce((total, value) => total + Number(REPORT_HEADER_NAMES.has(normalizeHeaderName(value))), 0);
+    if (matches >= 3 && (!bestReportHeader || matches > bestReportHeader.matches)) {
+      bestReportHeader = { index: row.index, matches };
+    }
+  }
+  if (bestReportHeader) return bestReportHeader.index + 1;
+
+  const maxWidth = Math.max(...rows.map(row => row.width));
+  const tolerance = Math.max(1, Math.ceil(maxWidth * 0.1));
+  const minTableWidth = Math.max(2, maxWidth - tolerance);
+  const headerTerms = /(^|[^\p{L}\p{N}])(tanggal|date|kode|code|nama|name|status|honor|uang|saku|pelatihan|training|keterangan|description|jumlah|amount|program|peserta|participant|batch|classkeeper)([^\p{L}\p{N}]|$)/iu;
+  const candidates = rows.filter((row, index) =>
+    row.width >= minTableWidth && rows[index + 1] !== undefined && rows[index + 1]!.width >= minTableWidth);
+
+  if (candidates.length) {
+    const score = (row: typeof candidates[number]) => {
+      const nonEmpty = row.cells.filter(Boolean);
+      const semantic = nonEmpty.reduce((count, value) => count + Number(headerTerms.test(value)), 0);
+      const unique = new Set(nonEmpty.map(value => value.toLocaleLowerCase())).size;
+      const uniqueness = nonEmpty.length ? unique / nonEmpty.length : 0;
+      const meaningful = nonEmpty.filter(value => /[\p{L}]{2}/u.test(value)).length;
+      return semantic * 100 + uniqueness * 10 + meaningful / Math.max(nonEmpty.length, 1);
+    };
+    let best = candidates[0]!;
+    for (const candidate of candidates.slice(1)) {
+      if (score(candidate) > score(best)) best = candidate;
+    }
+    return best.index + 1;
+  }
 
   let best: { index: number; width: number; length: number } | undefined;
   for (let i = 0; i < rows.length;) {
@@ -212,6 +265,17 @@ export function extractTable(
   let rawHeaders: string[];
   if (options.hasHeader) {
     rawHeaders = [...sourceRows[headerIndex]!];
+    if (options.headerRow === 0 && !isKnownReportHeader(rawHeaders)) {
+      const sampleEnd = Math.min(sourceRows.length, dataStart + IMPORT_LIMITS.previewRows);
+      const tableWidth = Math.max(rawHeaders.length, ...sourceRows.slice(dataStart, sampleEnd).map(row => {
+        let width = row.length;
+        while (width > 0 && String(row[width - 1] ?? '').trim() === '') width--;
+        return width;
+      }));
+      if (tableWidth - rawHeaders.length <= Math.max(1, Math.ceil(tableWidth * 0.1))) {
+        rawHeaders.push(...Array.from({ length: tableWidth - rawHeaders.length }, (_, index) => `column_${rawHeaders.length + index + 1}`));
+      }
+    }
   } else {
     const width = Math.max(...sourceRows.slice(dataStart).map((r) => r.length), 0);
     rawHeaders = Array.from({ length: width }, () => '');
@@ -341,19 +405,21 @@ function classify(values: readonly string[], options: ImportPreviewOptions): Col
 }
 
 const ID_NAME_RE = /(^|[^a-z0-9])id([^a-z0-9]|$)/;
+const EMPTY_VALUE_RE = /^(?:-|–|—|n\/a|na|null|nil)$/i;
 
 /** Infers schema columns from normalized source headers and sampled data rows. */
 export function inferColumns(sourceColumns: readonly string[], dataRows: readonly (readonly string[])[], options: ImportPreviewOptions): ColumnDefinition[] {
+  const isClerxReport = isKnownReportHeader(sourceColumns);
   return sourceColumns.map((name, c) => {
     const values: string[] = [];
     for (const row of dataRows) {
       const v = (row[c] ?? '').trim();
-      if (v !== '') values.push(v);
+      if (v !== '' && !EMPTY_VALUE_RE.test(v)) values.push(v);
       if (values.length >= IMPORT_LIMITS.sampleRows) break;
     }
     const type = classify(values, options);
-    const role: ColumnDefinition['role'] =
-      ID_NAME_RE.test(name.toLowerCase()) && type !== 'DATE' && type !== 'TIMESTAMP' ? 'id'
+    const role: ColumnDefinition['role'] = isClerxReport && !REPORT_HEADER_NAMES.has(normalizeHeaderName(name)) ? 'ignore'
+      : ID_NAME_RE.test(name.toLowerCase()) && type !== 'DATE' && type !== 'TIMESTAMP' ? 'id'
       : type === 'DATE' || type === 'TIMESTAMP' ? 'date'
       : type === 'DOUBLE' || type === 'BIGINT' ? 'measure'
       : 'dimension';
