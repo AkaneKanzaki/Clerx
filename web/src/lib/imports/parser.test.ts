@@ -74,6 +74,32 @@ test('a malformed first header can be corrected by selecting the actual header r
   assert.equal(preview.rowCount, 1);
 });
 
+test('automatic header detection skips one-column report preambles and finds the table', () => {
+  const source = parseDelimited([
+    'Laporan internal',
+    'Dibuat 2024',
+    'Tanggal,Kode Pelatihan,Nama Program',
+    '2026-12-01,TR-001,Program A',
+    '2026-12-02,TR-002,Program B',
+  ].join('\n'), ',');
+  const preview = buildPreview(source, options({ headerRow: 0 }));
+  assert.deepEqual(preview.sourceColumns, ['Tanggal', 'Kode Pelatihan', 'Nama Program']);
+  assert.equal(preview.rowCount, 2);
+  const prepared = buildPreparedCsv(source, options({ headerRow: 0 }), preview.columns.map(({ name, type, role }) => ({ outputName: name, type, role })));
+  assert.equal(prepared.rowCount, 2);
+  assert.match(prepared.csv, /^Tanggal,Kode Pelatihan,Nama Program\n2026-12-01,TR-001,Program A/);
+});
+
+test('automatic header detection keeps a standard first-row header and single-column fallback', () => {
+  const standard = buildPreview(parseDelimited('Tanggal,Kode\n2026-12-01,TR-001', ','), options({ headerRow: 0 }));
+  assert.deepEqual(standard.sourceColumns, ['Tanggal', 'Kode']);
+  assert.equal(standard.rowCount, 1);
+
+  const single = buildPreview(parseDelimited('Status\nBelum\nTerisi', ','), options({ headerRow: 0 }));
+  assert.deepEqual(single.sourceColumns, ['Status']);
+  assert.equal(single.rowCount, 2);
+});
+
 test('duplicate and empty headers normalize predictably and uniquely', () => {
   assert.deepEqual(normalizeSourceHeaders([' Nama ', 'Nama', '', 'Nama_2', 'Nama']), [
     'Nama',

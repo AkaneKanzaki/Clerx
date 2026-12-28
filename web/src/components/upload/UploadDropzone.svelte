@@ -98,7 +98,7 @@
       delimiter: format === 'tsv' ? '\t' : ',',
       encoding: 'utf-8',
       hasHeader: true,
-      headerRow: 1,
+      headerRow: 0,
       dateFormat: 'auto',
       decimalSeparator: '.',
     };
@@ -734,14 +734,15 @@
                 </select>
               </label>
             {/if}
-            <label>Nomor baris judul
+            <label>Nomor baris judul (0 = otomatis)
               <input
                 type="number"
-                min="1"
+                min="0"
                 max="20"
-                value={card.options.headerRow ?? 1}
-                onchange={(e) => changeParseOptions(card.id, { headerRow: Math.max(1, Number((e.currentTarget as HTMLInputElement).value) || 1) })}
+                value={card.options.headerRow ?? 0}
+                onchange={(e) => changeParseOptions(card.id, { headerRow: Math.max(0, Number((e.currentTarget as HTMLInputElement).value) || 0) })}
               />
+              <small>0 mendeteksi baris tabel pertama yang memiliki jumlah kolom konsisten. Isi nomor baris untuk memilih manual.</small>
             </label>
           </div>
         </details>

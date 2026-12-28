@@ -154,6 +154,37 @@ export function normalizeSourceHeaders(rawHeaders: readonly string[]): string[] 
   });
 }
 
+/**
+ * Guess the first row of the actual table after title/metadata preambles.
+ * A multi-column row must be followed by at least one more nonblank row with
+ * the same effective width. Among those stable runs, prefer the widest table
+ * and then the longest run; single-column title rows do not win over a table.
+ * Returns a 1-based row number so 0 can remain the client-side auto sentinel.
+ */
+export function detectHeaderRow(sourceRows: readonly (readonly string[])[]): number {
+  const rows = sourceRows.slice(0, 200).map((row, index) => {
+    let width = row.length;
+    while (width > 0 && String(row[width - 1] ?? '').trim() === '') width--;
+    return { index, width };
+  }).filter(row => row.width > 0);
+  if (!rows.length) throw new Error('Berkas tidak berisi baris data.');
+
+  let best: { index: number; width: number; length: number } | undefined;
+  for (let i = 0; i < rows.length;) {
+    const first = rows[i]!;
+    let end = i + 1;
+    while (end < rows.length && rows[end]!.width === first.width) end++;
+    const length = end - i;
+    if (first.width > 1 && length >= 2 && (
+      !best || first.width > best.width ||
+      (first.width === best.width && length > best.length) ||
+      (first.width === best.width && length === best.length && first.index < best.index)
+    )) best = { index: first.index, width: first.width, length };
+    i = end;
+  }
+  return (best?.index ?? rows[0]!.index) + 1;
+}
+
 export interface ExtractedTable {
   /** Raw header cells (unnormalized), trimmed of trailing empty cells. */
   rawHeaders: string[];
@@ -166,7 +197,9 @@ export function extractTable(
   sourceRows: readonly (readonly string[])[],
   options: Pick<ImportPreviewOptions, 'hasHeader' | 'headerRow'>,
 ): ExtractedTable {
-  const headerIndex = options.hasHeader ? options.headerRow - 1 : -1;
+  const headerIndex = options.hasHeader
+    ? options.headerRow === 0 ? detectHeaderRow(sourceRows) - 1 : options.headerRow - 1
+    : -1;
   if (sourceRows.length === 0) throw new Error('Berkas tidak berisi baris data.');
   if (headerIndex >= sourceRows.length) {
     throw new Error(`Nomor baris judul ${options.headerRow} berada di luar berkas (${sourceRows.length} baris terbaca).`);
