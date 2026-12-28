@@ -51,9 +51,9 @@
       return;
     }
 
-    const fgColor = '#182c25';
+    const fgColor = '#0c241f';
     const mutedColor = '#51665c';
-    const accentColor = '#14685e';
+    const accentColor = '#1f5a49';
     const errorColor = '#9d3530';
 
     const periods = data.map((r) => r.period);
@@ -76,8 +76,8 @@
       tooltip: {
         trigger: 'axis',
         renderMode: 'richText',
-        backgroundColor: '#12352e',
-        borderColor: '#12352e',
+        backgroundColor: '#0c241f',
+        borderColor: '#0c241f',
         textStyle: { color: '#ffffff', fontSize: 12 },
         formatter(params: Array<{ name: string; value: number | null; dataIndex: number }>) {
           const p = params[0];
@@ -110,12 +110,12 @@
             return val.slice(5); // show MM-DD
           },
         },
-        axisLine: { lineStyle: { color: '#e2e8f0' } },
+        axisLine: { lineStyle: { color: '#e0dac6' } },
       },
       yAxis: {
         type: 'value',
         axisLabel: { color: mutedColor, formatter: (value: number) => axisNumber.format(value) },
-        splitLine: { lineStyle: { color: '#e2e8f0', type: 'dashed' } },
+        splitLine: { lineStyle: { color: '#e0dac6', type: 'dashed' } },
       },
       series: [
         {
