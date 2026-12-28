@@ -42,7 +42,7 @@
   const visiblePeriods = $derived(urlState.grain === 'day' ? dailyWindow : 12);
   const showSlider = $derived(periods.length > visiblePeriods);
 
-  const barColors = ['#14685e', '#375eaa'];
+  const barColors = ['#1f5a49', '#d99a1c'];
 
   function buildSeries(data: QueryRow[][]) {
     const dates = [...new Set(data.flatMap(rows => rows.map(row => row.period)))].sort();
@@ -95,11 +95,11 @@
           const top = above >= gap ? above : Math.min(y + gap, size.viewSize[1] - size.contentSize[1] - gap);
           return [Math.max(gap, left), Math.max(gap, top)];
         },
-        backgroundColor: '#12352e',
-        borderColor: '#12352e',
+        backgroundColor: '#0c241f',
+        borderColor: '#0c241f',
         textStyle: { color: '#ffffff', fontSize: 12 },
       },
-      legend: series.length > 1 ? { type: 'scroll', top: 0, textStyle: { color: '#475569', fontSize: 12 } } : undefined,
+      legend: series.length > 1 ? { type: 'scroll', top: 0, textStyle: { color: '#51665c', fontSize: 12 } } : undefined,
       grid: { left: '2%', right: '3%', bottom: scrollable ? 44 : 12, top: gridTop, containLabel: true },
       dataZoom: scrollable ? [{
         type: 'slider', xAxisIndex: 0, startValue: dates.length - visiblePeriods, endValue: dates.length - 1,
@@ -109,21 +109,21 @@
         type: 'category',
         data: dates.map(formatPeriod),
         axisLabel: {
-          color: '#64748b', fontSize: 11, hideOverlap: true,
+          color: '#51665c', fontSize: 11, hideOverlap: true,
           formatter: daily ? (label: string) => label.slice(0, label.lastIndexOf(' ')) : undefined,
         },
-        axisLine: { lineStyle: { color: '#e2e8f0' } },
+        axisLine: { lineStyle: { color: '#e0dac6' } },
         axisTick: { show: false },
       },
       yAxis: {
         type: 'value',
         minInterval: 1,
         axisLabel: {
-          color: '#64748b',
+          color: '#51665c',
           fontSize: 11,
           formatter: (value: number) => axisNumber.format(value),
         },
-        splitLine: { lineStyle: { color: '#e2e8f0', type: 'dashed' } },
+        splitLine: { lineStyle: { color: '#e0dac6', type: 'dashed' } },
       },
       series,
     }, true);

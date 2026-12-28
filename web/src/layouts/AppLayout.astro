@@ -12,30 +12,31 @@ const { title, activeNav = 'dashboard', breadcrumbs = [] } = Astro.props;
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#12352e" />
+    <meta name="theme-color" content="#0c241f" />
     <title>{title} · Sistem Informasi</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;800&display=swap" rel="stylesheet" />
     <style is:global>
       :root {
         --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
         --font-mono: 'JetBrains Mono', ui-monospace, monospace;
-        --bg-app: #f2f4ef;
-        --bg-surface: #fffefa;
-        --bg-subtle: #eef1e9;
-        --bg-hover: #e6ede2;
-        --border: #dce2d7;
-        --border-strong: #becabe;
+        --bg-app: #f4f1e6;
+        --bg-surface: #fffdf6;
+        --bg-subtle: #efeadb;
+        --bg-hover: #e9e4d2;
+        --border: #e0dac6;
+        --border-strong: #c9c2a9;
         --control-border: #7a8c80;
-        --text-main: #182c25;
+        --text-main: #0c241f;
         --text-secondary: #364d43;
         --text-muted: #51665c;
         --text-subtle: #687a70;
-        --brand-dark: #12352e;
-        --brand-light: #deedc7;
-        --primary: #14685e;
-        --primary-hover: #10564e;
+        --brand-dark: #0c241f;
+        --brand-light: #f2c14e;
+        --primary: #1f5a49;
+        --primary-hover: #164437;
         --primary-subtle: #e7f2ec;
         --primary-border: #b9d5c7;
         --success: #176045;
@@ -51,9 +52,9 @@ const { title, activeNav = 'dashboard', breadcrumbs = [] } = Astro.props;
         --muted: var(--text-muted);
         --accent: var(--primary);
         --accent-hover: var(--primary-hover);
-        --radius-sm: 6px;
-        --radius-md: 8px;
-        --radius-lg: 10px;
+        --radius-sm: 10px;
+        --radius-md: 16px;
+        --radius-lg: 20px;
         --content-width: 1280px;
         --gutter: clamp(1rem, 3.4vw, 3rem);
         --control-height: 44px;
@@ -82,8 +83,10 @@ const { title, activeNav = 'dashboard', breadcrumbs = [] } = Astro.props;
       :focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
       [hidden] { display: none !important; }
 
+      h1, h2, h3 { font-family: 'Bricolage Grotesque', var(--font-sans); }
+
       .page-head { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem 1.25rem; }
-      .page-title { margin: 0; font-size: clamp(1.85rem, 4vw, 3rem); line-height: 1.1; letter-spacing: -0.055em; overflow-wrap: anywhere; }
+      .page-title { margin: 0; font-size: clamp(1.85rem, 4vw, 3rem); line-height: 1.1; letter-spacing: -0.03em; overflow-wrap: anywhere; }
       .page-intro { color: var(--text-muted); margin: 0.55rem 0 0; max-width: 62ch; }
       .panel-heading { margin: 0; font-size: 1.125rem; line-height: 1.3; letter-spacing: -0.02em; }
       .panel-intro { margin: 0.3rem 0 0; color: var(--text-muted); }
@@ -130,7 +133,8 @@ const { title, activeNav = 'dashboard', breadcrumbs = [] } = Astro.props;
       .nav { display: flex; align-self: stretch; gap: 0.25rem; }
       .nav > :global(astro-island) { align-self: center; }
       .nav a { display: flex; align-items: center; min-height: 44px; padding: 0 0.85rem; color: #d1e1d8; text-decoration: none; font-weight: 650; }
-      .nav a:hover, .nav a[aria-current] { color: white; }
+      .nav a:hover { color: white; }
+      .nav a[aria-current] { color: var(--brand-light); box-shadow: inset 0 -3px var(--brand-light); }
       .account { display: flex; align-items: center; gap: 0.75rem; min-width: 0; margin-inline-start: auto; }
       .account-action { display: grid; place-items: center; flex: none; width: var(--control-height); height: var(--control-height); padding: 0; border: 1px solid #7d9c8f; border-radius: var(--radius-sm); background: transparent; color: white; cursor: pointer; }
       .account-settings:is(:hover, :focus-visible) { background: var(--primary-subtle); border-color: var(--primary-border); color: var(--primary-hover); }

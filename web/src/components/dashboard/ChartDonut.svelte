@@ -19,7 +19,7 @@
   let chart: echarts.ECharts | null = null;
 
   const numberFmt = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 1 });
-  const COLOR_PALETTE = ['#14685e', '#3b6790', '#b66b22', '#7b5294', '#9e3d5a', '#3f7856', '#597081'];
+  const COLOR_PALETTE = ['#1f5a49', '#d99a1c', '#3b6790', '#7b5294', '#9e3d5a', '#3f7856', '#597081'];
 
   function applyChart(data: Array<{ name: string; value: number }>) {
     if (!chart) return;
@@ -32,8 +32,8 @@
       backgroundColor: 'transparent',
       tooltip: {
         trigger: 'item',
-        backgroundColor: '#12352e',
-        borderColor: '#12352e',
+        backgroundColor: '#0c241f',
+        borderColor: '#0c241f',
         textStyle: { color: '#ffffff', fontSize: 12 },
         formatter: (params: { name: string; value: number; percent: number }) => {
           return `<strong>${params.name}</strong><br/>${numberFmt.format(params.value)} (${params.percent.toFixed(1)}%)`;
@@ -56,7 +56,7 @@
           avoidLabelOverlap: true,
           itemStyle: {
             borderRadius: 4,
-            borderColor: '#fffefa',
+            borderColor: '#fffdf6',
             borderWidth: 2,
           },
           label: {

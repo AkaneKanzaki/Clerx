@@ -114,7 +114,7 @@
     if (!scheduleChartEl) return;
     const chart = echarts.init(scheduleChartEl);
     const gridTop = 12;
-    const scheduleColors = { normal: '#14685e', selected: '#375eaa' };
+    const scheduleColors = { normal: '#1f5a49', selected: '#d99a1c' };
     const renderer = chart.getZr();
     const shadow = new echarts.graphic.Rect({ silent: true, invisible: true, style: { fill: 'rgba(24, 44, 37, 0.13)' } });
     renderer.add(shadow);
@@ -134,10 +134,10 @@
       clearShadow();
       chart.setOption({
         animation: false,
-        tooltip: { trigger: 'item', triggerOn: 'none', confine: true, renderMode: 'richText', backgroundColor: '#12352e', borderColor: '#12352e', textStyle: { color: '#fff', fontSize: 12 } },
+        tooltip: { trigger: 'item', triggerOn: 'none', confine: true, renderMode: 'richText', backgroundColor: '#0c241f', borderColor: '#0c241f', textStyle: { color: '#fff', fontSize: 12 } },
         grid: { left: '2%', right: '2%', bottom: '2%', top: gridTop, containLabel: true },
-        xAxis: { type: 'category', data: bars.map(bar => scheduleDateFormat.format(new Date(`${bar.date}T00:00:00Z`))), axisLabel: { color: '#64748b', fontSize: 11, rotate: bars.length > 10 ? 30 : 0 }, axisLine: { lineStyle: { color: '#e2e8f0' } }, axisTick: { show: false } },
-        yAxis: { type: 'value', minInterval: 1, axisLabel: { color: '#64748b', fontSize: 11 }, splitLine: { lineStyle: { color: '#e2e8f0', type: 'dashed' } } },
+        xAxis: { type: 'category', data: bars.map(bar => scheduleDateFormat.format(new Date(`${bar.date}T00:00:00Z`))), axisLabel: { color: '#51665c', fontSize: 11, rotate: bars.length > 10 ? 30 : 0 }, axisLine: { lineStyle: { color: '#e0dac6' } }, axisTick: { show: false } },
+        yAxis: { type: 'value', minInterval: 1, axisLabel: { color: '#51665c', fontSize: 11 }, splitLine: { lineStyle: { color: '#e0dac6', type: 'dashed' } } },
         series: [{
           name: 'Kode pelatihan unik', type: 'bar', barMaxWidth: 48,
           emphasis: { disabled: true },
@@ -812,7 +812,7 @@
   .data-menu { position: relative; }
   .data-menu summary { gap: .4rem; list-style: none; }
   .data-menu summary::-webkit-details-marker { display: none; }
-  .data-options { position: absolute; z-index: 20; inset-inline-end: 0; top: 100%; min-width: 10rem; padding: .25rem; background: var(--bg-surface); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); box-shadow: 0 6px 18px #12352e20; }
+  .data-options { position: absolute; z-index: 20; inset-inline-end: 0; top: 100%; min-width: 10rem; padding: .25rem; background: var(--bg-surface); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); box-shadow: 0 6px 18px #0c241f20; }
   .data-options button { display: block; width: 100%; min-height: 44px; padding-inline: .75rem; text-align: start; color: var(--text-main); background: transparent; border: 0; cursor: pointer; }
   .data-options button:is(:hover, :focus-visible) { background: var(--bg-hover); outline-offset: -2px; }
   .data-options .mobile-import { display: none; }
@@ -960,4 +960,15 @@
   .version-list li { grid-template-columns: 3.5rem minmax(0,1fr); }
   .version-list li > :last-child { grid-column: 2; justify-self: start; }
 }
+/* tema-kartu */
+.bi-card, .table-preview-surface { box-shadow: 0 12px 30px -18px #0c241f55; }
+.bi-card { border-top: 4px solid var(--brand-light); }
+/* tema-lega */
+.dashboard-shell { gap: 2rem; }
+.bi-card, .table-preview-surface { padding: clamp(1.25rem, 3vw, 2rem); }
+.table-preview-header, .card-header-bar { margin-bottom: 1.25rem; padding-bottom: 1rem; border-bottom: 1px solid var(--border); }
+.grain-toggle { gap: 4px; padding: 4px; margin-bottom: 1rem; border-radius: 999px; }
+.grain-btn { padding-inline: 1rem; border-radius: 999px; font-size: 0.85rem; }
+.schedule-filters { gap: 1.25rem; margin-block: 1.25rem; }
+.chart-box { margin-top: 0.5rem; }
 </style>

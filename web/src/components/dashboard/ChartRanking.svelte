@@ -37,8 +37,8 @@
       tooltip: {
         trigger: 'axis',
         axisPointer: { type: 'shadow' },
-        backgroundColor: '#12352e',
-        borderColor: '#12352e',
+        backgroundColor: '#0c241f',
+        borderColor: '#0c241f',
         textStyle: { color: '#ffffff', fontSize: 12 },
         formatter: (params: Array<{ name: string; value: number }>) => {
           const p = params[0];
@@ -59,18 +59,18 @@
           fontSize: 10,
           formatter: (val: number) => numberFmt.format(val),
         },
-        splitLine: { lineStyle: { color: '#eef1e9', type: 'dashed' } },
+        splitLine: { lineStyle: { color: '#efeadb', type: 'dashed' } },
       },
       yAxis: {
         type: 'category',
         data: categories,
         axisLabel: {
-          color: '#182c25',
+          color: '#0c241f',
           fontSize: 11,
           width: 90,
           overflow: 'truncate',
         },
-        axisLine: { lineStyle: { color: '#dce2d7' } },
+        axisLine: { lineStyle: { color: '#e0dac6' } },
         axisTick: { show: false },
       },
       series: [
@@ -79,7 +79,7 @@
           type: 'bar',
           data: values,
           itemStyle: {
-            color: '#14685e',
+            color: '#1f5a49',
             borderRadius: [0, 3, 3, 0],
           },
           label: {
