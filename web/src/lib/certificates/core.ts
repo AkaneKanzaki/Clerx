@@ -1,0 +1,189 @@
+export const LIMITS = {
+  inputBytes: 10 * 1024 * 1024,
+  expandedBytes: 40 * 1024 * 1024,
+  rows: 1000,
+  sourceRows: 10000,
+  columns: 100,
+  pdfPages: 100,
+  batchCount: 20,
+  batchBytes: 16 * 1024 * 1024,
+} as const;
+
+export const DEFAULT_EVENT = 'BBAP ONBOARDING MANTRI\nBATCH 014';
+export const DEFAULT_FOOTER = 'SURABAYA, 01 - 05 DESEMBER 2026';
+export type Certificate = { name: string; event: string; footer: string; source: number };
+export type Options = { sheet: string; headerRow: number; event: string; footer: string; format: 'pdf' | 'png' | 'both' };
+export type RecordRow = { values: Record<string, string>; source: number };
+const NAME_HEADERS: Record<string, true> = { NAMA: true, 'NAMA LENGKAP': true, 'NAMA PESERTA': true, 'NAMA LENGKAP PESERTA': true, NAME: true, 'FULL NAME': true };
+export const normalizeHeader = (value: string) => value.trim().toUpperCase();
+export const normalizeLines = (value: string) => value.replace(/\\n/g, '\n').replace(/\r\n?/g, '\n').replace(/\t/g, ' ').trim();
+
+export function headersOf(cells: string[]): string[] {
+  const headers = cells.map(normalizeHeader);
+  const seen = new Set<string>();
+  for (const header of headers) {
+    if (!header) continue;
+    if (seen.has(header)) throw new Error(`Kolom berulang: ${header}. Beri nama kolom yang unik.`);
+    seen.add(header);
+  }
+  if (headers.filter(header => Object.hasOwn(NAME_HEADERS, header)).length !== 1) {
+    throw new Error('Baris judul harus memiliki tepat satu kolom NAMA (atau NAME / NAMA LENGKAP / NAMA PESERTA).');
+  }
+  return headers;
+}
+
+export function tableRecords(table: string[][], headerRow: number): RecordRow[] {
+  if (!Number.isInteger(headerRow) || headerRow < 1 || headerRow > table.length) throw new Error('Nomor baris judul berada di luar data.');
+  if (table.length > LIMITS.sourceRows) throw new Error(`Batas data ${LIMITS.sourceRows} baris sumber. Pecah berkas terlebih dahulu.`);
+  const headers = headersOf(table[headerRow - 1]);
+  if (headers.length > LIMITS.columns) throw new Error(`Maksimal ${LIMITS.columns} kolom.`);
+  const records: RecordRow[] = [];
+  let rosterEvent = '';
+  if (headers.includes('PERSONAL NUMBER') && headers.includes('NO')) {
+    const preamble = table.slice(0, headerRow - 1).map(row => row.find(cell => cell.trim())?.trim() ?? '').filter(Boolean);
+    const heading = preamble.findIndex(line => /^DAFTAR\s+PESERTA(?:\s+(?:PENDIDIKAN|PELATIHAN|KEGIATAN))?\s*[:.\-–—]*$/i.test(line));
+    if (heading >= 0 && /^BATCH\s+\d/i.test(preamble[heading + 2] ?? '')) rosterEvent = `${preamble[heading + 1]}\n${preamble[heading + 2]}`;
+  }
+  for (let index = headerRow; index < table.length; index++) {
+    const cells = table[index];
+    if (cells.every(value => !value.trim())) continue;
+    const values: Record<string, string> = Object.create(null);
+    for (let column = 0; column < Math.max(cells.length, headers.length); column++) {
+      const value = cells[column]?.trim() ?? '';
+      const header = headers[column];
+      if (!header && value) throw new Error(`Baris ${index + 1}, kolom ${column + 1}: data tidak memiliki judul kolom.`);
+      if (header) values[header] = value;
+    }
+    if (rosterEvent && !values.BATCH_LABEL) values.BATCH_LABEL = rosterEvent;
+    records.push({ values, source: index + 1 });
+  }
+  return records;
+}
+
+export function certificatesFromRecords(records: RecordRow[], options: Pick<Options, 'event' | 'footer'>): Certificate[] {
+  if (!records.length) throw new Error('Tidak ada peserta setelah baris judul.');
+  if (records.length > LIMITS.rows) throw new Error(`Maksimal ${LIMITS.rows} peserta per proses. Pecah berkas terlebih dahulu.`);
+  return records.map(({ values, source }) => {
+    const names = Object.keys(values).filter(key => Object.hasOwn(NAME_HEADERS, normalizeHeader(key)));
+    if (names.length !== 1 || !values[names[0]].trim()) throw new Error(`Baris/rekaman ${source}: NAMA kosong atau ambigu. Tidak ada baris yang dilewati.`);
+    const name = normalizeLines(values[names[0]]);
+    const event = normalizeLines(values.BATCH_LABEL?.trim() || options.event);
+    const footer = normalizeLines(values.LOKASI_TANGGAL?.trim() || options.footer);
+    for (const value of [name, event, footer]) {
+      if (value.length > 2000 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value)) throw new Error(`Baris/rekaman ${source}: teks terlalu panjang atau berisi karakter kontrol.`);
+    }
+    return { name, event, footer, source };
+  });
+}
+
+// Strict RFC-style quoting: malformed input is an error, never a partial roster.
+export function parseDelimited(text: string, delimiter?: string): string[][] {
+  text = text.replace(/^\uFEFF/, '');
+  if (!delimiter) {
+    let quoted = false;
+    const counts: Record<string, number> = { ',': 0, ';': 0, '\t': 0 };
+    for (let index = 0; index < text.length; index++) {
+      const char = text[index];
+      if (char === '"') {
+        if (quoted && text[index + 1] === '"') index++;
+        else quoted = !quoted;
+      } else if (!quoted) {
+        if (Object.hasOwn(counts, char)) counts[char]++;
+      }
+    }
+    delimiter = Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0];
+  }
+  const rows: string[][] = [];
+  let row: string[] = [], cell = '', quoted = false, closed = false;
+  const pushCell = () => {
+    row.push(cell.trim()); cell = ''; closed = false;
+    if (row.length > LIMITS.columns) throw new Error(`Maksimal ${LIMITS.columns} kolom.`);
+  };
+  const pushRow = () => {
+    pushCell(); rows.push(row); row = [];
+    if (rows.length > LIMITS.sourceRows) throw new Error(`Maksimal ${LIMITS.sourceRows} baris sumber.`);
+  };
+  for (let index = 0; index < text.length; index++) {
+    const char = text[index];
+    if (quoted) {
+      if (char === '"') {
+        if (text[index + 1] === '"') { cell += '"'; index++; }
+        else { quoted = false; closed = true; }
+      } else cell += char;
+    } else if (char === delimiter) pushCell();
+    else if (char === '\n' || char === '\r') {
+      pushRow();
+      if (char === '\r' && text[index + 1] === '\n') index++;
+    } else if (char === '"' && !cell.trim() && !closed) { cell = ''; quoted = true; }
+    else if (char === '"' || (closed && char.trim())) throw new Error(`CSV tidak valid pada baris ${rows.length + 1}: tanda kutip tidak sesuai.`);
+    else cell += char;
+  }
+  if (quoted) throw new Error('CSV tidak valid: tanda kutip belum ditutup.');
+  if (cell || closed || row.length) pushRow();
+  return rows;
+}
+
+export function parsePdfText(text: string, headerRow = 1): RecordRow[] {
+  const lines = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  if (!lines.length) throw new Error('PDF tidak memiliki lapisan teks. PDF hasil pindai / OCR tidak didukung di browser.');
+  if (lines[headerRow - 1]?.includes('\t')) return tableRecords(lines.map(line => line.split('\t')), headerRow);
+  if (headerRow !== 1) throw new Error('PDF kolom:nilai memakai baris judul 1. Pilihan baris judul hanya untuk PDF tabel.');
+  const records: RecordRow[] = [];
+  let values: Record<string, string> = Object.create(null), start = 1;
+  const flush = () => {
+    if (Object.keys(values).length) records.push({ values, source: start });
+    values = Object.create(null);
+  };
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index];
+    if (/^(---|===)/.test(line)) { flush(); start = index + 2; continue; }
+    const match = /^([^:=]+)[=:](.*)$/.exec(line);
+    if (!match) throw new Error(`PDF baris ${index + 1}: gunakan tabel bertab atau KOLOM: nilai, dengan --- antar peserta.`);
+    const key = normalizeHeader(match[1]);
+    if (Object.hasOwn(values, key)) throw new Error(`PDF baris ${index + 1}: field ${key} berulang. Pisahkan peserta dengan ---.`);
+    values[key] = match[2].trim();
+  }
+  flush();
+  return records;
+}
+
+export const FIELDS = [
+  { key: 'name', label: 'NAMA', x: 148.5, y: 100.15, size: 22.5, weight: 700, top: 72, bottom: 110 },
+  { key: 'event', label: 'BATCH_LABEL', x: 148.5, y: 154.65, size: 14, weight: 400, top: 125, bottom: 167 },
+  { key: 'footer', label: 'LOKASI_TANGGAL', x: 148.5, y: 191.35, size: 8.5, weight: 700, top: 174, bottom: 201 },
+] as const;
+
+export function fitField(field: typeof FIELDS[number], bounds: { left: number; right: number; top: number; bottom: number }): number {
+  const center = (field.top + field.bottom) / 2;
+  const halfWidth = Math.max(field.x - bounds.left, bounds.right - field.x);
+  const halfHeight = Math.max(center - bounds.top, bounds.bottom - center);
+  const scale = Math.min(1, 129 / halfWidth, (field.bottom - center) / halfHeight);
+  if (!Number.isFinite(scale) || scale < 0.5) throw new Error(`Teks ${field.label} terlalu panjang untuk template. Ringkas teks atau tambahkan baris baru.`);
+  return scale;
+}
+
+export function outputStem(name: string, index: number): string {
+  const safe = name.normalize('NFKC').replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').replace(/[. ]+$/g, '').slice(0, 80) || 'peserta';
+  return `${String(index + 1).padStart(4, '0')}_${safe}`;
+}
+
+// Bound XLSX decompression before handing its archive to the workbook parser.
+export function validateWorkbookArchive(buffer: ArrayBuffer): void {
+  const view = new DataView(buffer);
+  if (view.byteLength < 4 || view.getUint32(0, true) !== 0x04034b50) return; // XLS is not a ZIP.
+  let end = -1;
+  for (let offset = view.byteLength - 22; offset >= Math.max(0, view.byteLength - 65557); offset--) {
+    if (view.getUint32(offset, true) === 0x06054b50 && offset + 22 + view.getUint16(offset + 20, true) === view.byteLength) { end = offset; break; }
+  }
+  if (end < 0) throw new Error('Arsip XLSX rusak.');
+  const entries = view.getUint16(end + 10, true);
+  let offset = view.getUint32(end + 16, true), expanded = 0;
+  if (entries > 5000 || view.getUint16(end + 4, true) || view.getUint16(end + 6, true)) throw new Error('Arsip XLSX terlalu kompleks atau terbagi.');
+  for (let index = 0; index < entries; index++) {
+    if (offset + 46 > end || view.getUint32(offset, true) !== 0x02014b50) throw new Error('Direktori arsip XLSX tidak valid.');
+    expanded += view.getUint32(offset + 24, true);
+    if (expanded > LIMITS.expandedBytes) throw new Error('Isi XLSX setelah dekompresi melebihi 40 MiB. Pecah berkas terlebih dahulu.');
+    offset += 46 + view.getUint16(offset + 28, true) + view.getUint16(offset + 30, true) + view.getUint16(offset + 32, true);
+  }
+  if (offset > end) throw new Error('Direktori arsip XLSX tidak valid.');
+}

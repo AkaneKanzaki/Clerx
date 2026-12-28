@@ -1,0 +1,29 @@
+---
+import { datasetSummarySchema } from '@sistem-informasi/shared';
+import AppLayout from '../layouts/AppLayout.astro';
+import Dashboard from '../components/dashboard/Dashboard.svelte';
+import BroadcastBoard from '../components/dashboard/BroadcastBoard.svelte';
+import UploadDropzone from '../components/upload/UploadDropzone.svelte';
+import { serviceRequest } from '../lib/api/service';
+
+export const prerender = false;
+Astro.response.headers.set('Cache-Control', 'private, no-store');
+const title = 'Dashboard Pelatihan';
+const isAdmin = true;
+const canEdit = true;
+const response = await serviceRequest('/api/datasets/active');
+const dataset = response?.ok ? datasetSummarySchema.parse(await response.json()) : null;
+const empty = response?.status === 404;
+if (!dataset && !empty) Astro.response.status = 503;
+---
+<AppLayout {title} activeNav="dashboard">
+  <Fragment slot="dashboard-nav">{dataset && <BroadcastBoard {dataset} client:load />}</Fragment>
+  {dataset ? <Dashboard {dataset} {title} {canEdit} {isAdmin} initialSearch={Astro.url.search} client:load /> :
+    <section class="surface report-message">
+      <h1 class="page-title">{title}</h1>
+      <p>{empty ? 'Belum ada data pelatihan.' : 'Laporan tidak dapat dimuat.'}</p>
+      {empty && <UploadDropzone client:load />}
+      {!empty && <a href="/dashboard.web">Coba lagi</a>}
+    </section>}
+</AppLayout>
+<style>.report-message { padding: var(--panel-space); }</style>

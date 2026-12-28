@@ -1,0 +1,30 @@
+[Unit]
+Description=Clerx shared DuckDB data service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=clerx
+Group=clerx
+WorkingDirectory=/opt/clerx/data-service
+EnvironmentFile=/etc/clerx/data-service.env
+Environment=NODE_OPTIONS=--max-old-space-size=512
+Environment=UV_THREADPOOL_SIZE=2
+ExecStart=/usr/bin/npm start
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=30
+MemoryMax=2G
+CPUQuota=150%
+TasksMax=128
+MemorySwapMax=256M
+IOWeight=50
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/clerx
+
+[Install]
+WantedBy=multi-user.target

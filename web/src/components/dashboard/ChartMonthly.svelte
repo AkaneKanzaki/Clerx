@@ -1,0 +1,261 @@
+<script lang="ts">
+  import * as echarts from '../../lib/dashboardCharts';
+  import { apiFetch, debounce, errorMessage, isAbort } from '../../lib/state/api.js';
+  import { buildQuerySpec } from '../../lib/state/urlState.js';
+  import type { DatasetSummary } from '@sistem-informasi/shared';
+  import type { DashboardUrlState } from '../../lib/state/urlState.js';
+
+  interface Props {
+    dataset: DatasetSummary;
+    urlState: DashboardUrlState;
+    statusColumns: string[];
+    status: 'Belum' | 'Terisi';
+    onSelectBar: (period: string, column: string) => void;
+  }
+
+  let { dataset, urlState, statusColumns, status, onSelectBar }: Props = $props();
+
+  type QueryRow = { period: string; [alias: string]: string | number | null };
+
+  let chartEl = $state<HTMLDivElement | null>(null);
+  let loading = $state(true);
+  let periods = $state<string[]>([]);
+  let error = $state('');
+
+  // ECharts instance lives outside $state to avoid proxy wrapping.
+  let chart: echarts.ECharts | null = null;
+  const axisNumber = new Intl.NumberFormat('id-ID', { notation: 'compact', maximumFractionDigits: 1 });
+
+  const periodLabel = $derived(new Intl.DateTimeFormat('id-ID', {
+    month: 'short', year: 'numeric', timeZone: 'UTC',
+    ...(urlState.grain === 'day' ? { day: 'numeric' } : {}),
+  }));
+
+  function formatPeriod(period: string): string {
+    const date = new Date(`${period.length === 7 ? `${period}-01` : period.slice(0, 10)}T00:00:00Z`);
+    return Number.isNaN(date.getTime()) ? period : periodLabel.format(date);
+  }
+  const dailyWindow = 14;
+  const visiblePeriods = $derived(urlState.grain === 'day' ? dailyWindow : 12);
+  const showSlider = $derived(periods.length > visiblePeriods);
+
+  const barColors = ['#14685e', '#375eaa'];
+
+  function buildSeries(data: QueryRow[][]) {
+    const dates = [...new Set(data.flatMap(rows => rows.map(row => row.period)))].sort();
+    const series = statusColumns.map((column, index) => {
+      const totals = new Map(data[index].map(row => [`${row.period}:${row[column]}`, Number(row.rows)]));
+      return {
+        name: `${column.replace('Status ', '')} ${status === 'Terisi' ? 'sudah terisi' : 'belum terisi'}`,
+        type: 'bar' as const,
+        barMaxWidth: urlState.grain === 'day' ? 28 : 36,
+        data: dates.map(date => totals.get(`${date}:${status}`) ?? 0),
+        itemStyle: { color: barColors[index] },
+        emphasis: { disabled: true },
+      };
+    });
+    return { dates, series };
+  }
+
+  function applyChart(data: QueryRow[][]) {
+    const { dates, series } = buildSeries(data);
+    periods = dates;
+    if (!chart) return;
+    if (dates.length === 0) {
+      chart.clear();
+      return;
+    }
+
+    const daily = urlState.grain === 'day';
+    const scrollable = dates.length > visiblePeriods;
+    const gridTop = series.length > 1 ? 36 : 12;
+    chartEl?.style.setProperty('--grid-top', `${gridTop}px`);
+    chartEl?.classList.remove('bar-hover');
+    chart.setOption({
+      animation: !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+      animationDuration: 180,
+      animationDurationUpdate: 160,
+      animationEasing: 'cubicOut',
+      animationEasingUpdate: 'cubicOut',
+      backgroundColor: 'transparent',
+      tooltip: {
+        trigger: 'item',
+        triggerOn: 'none',
+        renderMode: 'richText',
+        confine: true,
+        formatter: '{b}\n{a}: {c}',
+        position: (point, _params, _dom, _rect, size) => {
+          const gap = 12;
+          const [x, y] = point;
+          const left = Math.min(x + gap, size.viewSize[0] - size.contentSize[0] - gap);
+          const above = y - size.contentSize[1] - gap;
+          const top = above >= gap ? above : Math.min(y + gap, size.viewSize[1] - size.contentSize[1] - gap);
+          return [Math.max(gap, left), Math.max(gap, top)];
+        },
+        backgroundColor: '#12352e',
+        borderColor: '#12352e',
+        textStyle: { color: '#ffffff', fontSize: 12 },
+      },
+      legend: series.length > 1 ? { type: 'scroll', top: 0, textStyle: { color: '#475569', fontSize: 12 } } : undefined,
+      grid: { left: '2%', right: '3%', bottom: scrollable ? 44 : 12, top: gridTop, containLabel: true },
+      dataZoom: scrollable ? [{
+        type: 'slider', xAxisIndex: 0, startValue: dates.length - visiblePeriods, endValue: dates.length - 1,
+        height: 22, bottom: 8, showDetail: false, brushSelect: false,
+      }] : [],
+      xAxis: {
+        type: 'category',
+        data: dates.map(formatPeriod),
+        axisLabel: {
+          color: '#64748b', fontSize: 11, hideOverlap: true,
+          formatter: daily ? (label: string) => label.slice(0, label.lastIndexOf(' ')) : undefined,
+        },
+        axisLine: { lineStyle: { color: '#e2e8f0' } },
+        axisTick: { show: false },
+      },
+      yAxis: {
+        type: 'value',
+        minInterval: 1,
+        axisLabel: {
+          color: '#64748b',
+          fontSize: 11,
+          formatter: (value: number) => axisNumber.format(value),
+        },
+        splitLine: { lineStyle: { color: '#e2e8f0', type: 'dashed' } },
+      },
+      series,
+    }, true);
+  }
+
+  const doFetch = debounce(async (ac: AbortController) => {
+    try {
+      const data = await Promise.all(statusColumns.map(column => {
+        const spec = buildQuerySpec(dataset.id, {
+          ...urlState,
+          groupBy: [column],
+          measures: [{ fn: 'count', as: 'rows' }],
+          filters: [...urlState.filters, { col: column, op: 'eq', value: status }],
+        });
+        return apiFetch<QueryRow[]>(`/api/datasets/${dataset.id}/query`, {
+          method: 'POST', body: { ...spec, limit: 5000 }, signal: ac.signal,
+        });
+      }));
+      if (!ac.signal.aborted) applyChart(data);
+    } catch (err) {
+      if (!ac.signal.aborted && !isAbort(err)) error = errorMessage(err);
+    } finally {
+      if (!ac.signal.aborted) loading = false;
+    }
+  }, 150);
+
+  $effect(() => {
+    if (!chartEl) return;
+
+    // Init chart once the element is available.
+    chart = echarts.init(chartEl);
+
+    const node = chartEl;
+    const clearShadow = () => {
+      if (node.classList.contains('bar-hover')) chart?.dispatchAction({ type: 'hideTip' });
+      node.classList.remove('bar-hover');
+    };
+    const ro = new ResizeObserver(() => { clearShadow(); chart?.resize(); });
+    ro.observe(node);
+    const renderer = chart.getZr();
+    renderer.on('mousemove', ({ offsetX, offsetY }) => {
+      const gridTop = Number.parseFloat(node.style.getPropertyValue('--grid-top'));
+      if (offsetY < gridTop) return clearShadow();
+      for (const item of renderer.storage.getDisplayList()) {
+        if (item.type !== 'rect' || !('fill' in item.style) || !barColors.includes(String(item.style.fill))) continue;
+        const rect = item.getBoundingRect();
+        const baseline = rect.y + rect.height;
+        if (rect.height <= 0 || offsetY > baseline || offsetX < rect.x || offsetX > rect.x + rect.width) continue;
+        node.style.setProperty('--shadow-left', `${rect.x}px`);
+        node.style.setProperty('--shadow-top', `${gridTop}px`);
+        node.style.setProperty('--shadow-width', `${rect.width}px`);
+        node.style.setProperty('--shadow-height', `${baseline - gridTop}px`);
+        node.classList.add('bar-hover');
+        const index = chart?.convertFromPixel({ xAxisIndex: 0 }, rect.x + rect.width / 2);
+        if (typeof index === 'number') {
+          chart?.dispatchAction({ type: 'showTip', seriesIndex: barColors.indexOf(String(item.style.fill)), dataIndex: index, position: [offsetX + 10, offsetY + 10] });
+        } else {
+          chart?.dispatchAction({ type: 'hideTip' });
+        }
+        return;
+      }
+      clearShadow();
+    });
+    renderer.on('globalout', clearShadow);
+    chart.on('datazoom', clearShadow);
+    chart.on('legendselectchanged', clearShadow);
+
+    chart.on('click', 'series', ({ dataIndex, seriesIndex }) => {
+      const period = periods[dataIndex];
+      const column = statusColumns[seriesIndex];
+      if (!loading && !error && period && column) onSelectBar(period, column);
+    });
+
+    return () => {
+      doFetch.cancel();
+      chart?.dispose();
+      chart = null;
+      ro.disconnect();
+    };
+  });
+
+  $effect(() => {
+    // Re-fetch when dataset id or query state changes.
+    // Access reactive fields explicitly so Svelte tracks them.
+    void dataset.id;
+    void urlState.from;
+    void urlState.to;
+    void urlState.grain;
+    void statusColumns;
+    void status;
+    void urlState.filters;
+    loading = true;
+    error = '';
+    const ac = new AbortController();
+    doFetch(ac);
+    return () => {
+      ac.abort();
+      doFetch.cancel();
+    };
+  });
+
+</script>
+
+<div class="chart-monthly">
+  {#if loading}
+    <div class="chart-status" role="status">Memuat grafik…</div>
+  {:else if error}
+    <p class="ui-notice error" role="alert">{error}</p>
+  {:else if periods.length === 0}
+    <div class="chart-status">
+      <strong>Tidak ada data untuk status ini.</strong>
+    </div>
+  {/if}
+
+  {#if !loading && !error && periods.length}
+    <p class="chart-hint">Klik batang untuk melihat rincian.{showSlider ? ' Geser rentang di bawah grafik untuk melihat periode lain.' : ''}</p>
+  {/if}
+  <div class="chart-wrap" class:daily={urlState.grain === 'day'} class:hidden={loading || Boolean(error) || periods.length === 0} role="img" aria-label="Grafik tren status Honor dan Uang Saku" bind:this={chartEl}></div>
+</div>
+
+<style>
+  .chart-monthly { position: relative; }
+  .chart-wrap { position: relative; width: 100%; height: var(--training-chart-height); }
+  .chart-wrap::before {
+    content: ''; position: absolute; z-index: 1; pointer-events: none;
+    inset: var(--shadow-top, 0px) auto auto 0;
+    width: var(--shadow-width, 0px); height: var(--shadow-height, 0px);
+    transform: translateX(var(--shadow-left, 0px));
+    background: rgb(24 44 37 / 13%);
+    border-radius: 2px 2px 0 0;
+    opacity: 0; transition: opacity 140ms ease-out;
+  }
+  .chart-wrap:global(.bar-hover)::before { opacity: 1; }
+  @media (prefers-reduced-motion: reduce) { .chart-wrap::before { transition: none; } }
+  .chart-hint { margin: 0 0 0.5rem; color: var(--text-muted); font-size: 0.8125rem; }
+  .chart-wrap.hidden { position: absolute; inset: 0 auto auto 0; visibility: hidden; pointer-events: none; }
+  .chart-status { display: grid; place-content: center; min-height: var(--training-chart-height); padding: 1rem; background: var(--bg-subtle); border-radius: var(--radius-sm); color: var(--text-secondary); text-align: center; }
+</style>

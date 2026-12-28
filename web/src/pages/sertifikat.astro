@@ -1,0 +1,89 @@
+---
+export const prerender = false;
+import AppLayout from '../layouts/AppLayout.astro';
+import { LIMITS } from '../lib/certificates/core';
+const limit = new Intl.NumberFormat('id-ID').format(LIMITS.rows);
+---
+<AppLayout title="Generator Sertifikat" activeNav="dashboard">
+  <div class="sertifikat-page">
+    <header class="page-head page-enter">
+      <div>
+        <h1 class="page-title">Generator Sertifikat</h1>
+        <p class="page-intro">Buat sertifikat massal dari template SVG dan data XLSX, XLS, CSV, atau PDF berlapis teks. Berkas diproses lokal di browser dan tidak diunggah.</p>
+      </div>
+    </header>
+
+    <section class="surface panel-enter" aria-labelledby="form-title">
+      <header class="section-head"><h2 id="form-title" class="panel-heading">Konfigurasi Pembuatan</h2></header>
+      <form id="sertifikat-form" class="section-body">
+        <fieldset id="certificate-fields" class="fields-grid">
+          <legend class="sr-only">Pengaturan sertifikat</legend>
+          <label class="ui-field">
+            Berkas data (XLSX, XLS, CSV, atau PDF berlapis teks; maksimal 10 MiB, {limit} peserta)
+            <input class="ui-input file-input" type="file" name="data" accept=".xlsx,.xls,.csv,.pdf" required />
+          </label>
+          <label class="ui-field">
+            Template SVG
+            <select class="ui-input" name="template">
+              <option value="Template-clean.svg">Template Bersih (Default)</option>
+              <option value="Template.svg">Template Lengkap</option>
+            </select>
+          </label>
+          <label class="ui-field">
+            Format keluaran
+            <select class="ui-input" name="format">
+              <option value="pdf">PDF</option>
+              <option value="png">PNG</option>
+              <option value="both">PDF + PNG</option>
+            </select>
+          </label>
+          <label class="ui-field">
+            Sheet (XLSX/XLS)
+            <select class="ui-input" name="sheet" disabled>
+              <option value="">Pilih berkas terlebih dahulu</option>
+            </select>
+          </label>
+          <label class="ui-field">
+            Nomor baris judul
+            <input class="ui-input" type="number" name="headerRow" value="1" min="1" max="10000" step="1" />
+          </label>
+          <label class="ui-field">
+            Label kegiatan (opsional)
+            <textarea class="ui-input" name="batchLabel" rows="2">BBAP ONBOARDING MANTRI&#10;BATCH 014</textarea>
+          </label>
+          <label class="ui-field">
+            Lokasi &amp; tanggal (opsional)
+            <input class="ui-input" type="text" name="locationDate" value="SURABAYA, 01 - 05 DESEMBER 2026" />
+          </label>
+        </fieldset>
+
+        <p class="limits">Maksimal: berkas 10 MiB; 1.000 peserta; 100 halaman PDF; ZIP 16 MiB per bagian. Teks yang melampaui area template ditolak, tidak dipotong. PDF pindai tanpa lapisan teks tidak didukung (tidak ada OCR di browser).</p>
+        <p id="sertifikat-status" class="ui-notice" role="status" hidden></p>
+        <progress id="certificate-progress" class="certificate-progress" max="100" hidden></progress>
+
+        <div class="actions">
+          <button type="submit" class="ui-button" id="generate-btn">Buat Sertifikat</button>
+          <button type="button" class="ui-button secondary" id="download-btn" hidden>Unduh ZIP</button>
+          <button type="button" class="ui-button danger" id="cancel-btn" hidden>Batalkan</button>
+        </div>
+      </form>
+    </section>
+  </div>
+</AppLayout>
+
+<script>
+  import '../lib/certificates/client';
+</script>
+
+<style>
+  .sertifikat-page { display: grid; gap: 1.5rem; }
+  .section-head, .section-body { padding: var(--panel-space); }
+  .section-head { border-bottom: 1px solid var(--border); }
+  .section-body { display: grid; gap: 1.25rem; }
+  .fields-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 1rem; margin: 0; padding: 0; border: 0; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .file-input { padding-block: 0.55rem; }
+  .limits { color: var(--muted); margin: 0; }
+  .certificate-progress { inline-size: 100%; block-size: 0.5rem; }
+  .actions { display: flex; flex-wrap: wrap; gap: 0.75rem; justify-content: flex-start; }
+</style>

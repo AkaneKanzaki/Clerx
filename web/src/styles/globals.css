@@ -1,0 +1,188 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --clerx-bg: #fbfbfd;
+    --clerx-surface: #ffffff;
+    --clerx-surface-hover: #f3f4f6;
+    --clerx-text: #0f172a;
+    --clerx-text-muted: #64748b;
+    --clerx-border: #e2e8f0;
+    --clerx-brand: #0f172a;
+    --clerx-brand-light: #22d3ee;
+    --clerx-success: #059669;
+    --clerx-radius: 12px;
+    --clerx-shadow: 0 10px 30px -10px rgba(15, 23, 42, 0.08);
+    --clerx-shadow-hover: 0 20px 40px -15px rgba(15, 23, 42, 0.12);
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --clerx-bg: #020617;
+      --clerx-surface: #0f172a;
+      --clerx-surface-hover: #1e293b;
+      --clerx-text: #f8fafc;
+      --clerx-text-muted: #94a3b8;
+      --clerx-border: #334155;
+      --clerx-brand: #f8fafc;
+      --clerx-brand-light: #22d3ee;
+      --clerx-success: #34d399;
+      --clerx-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.4);
+      --clerx-shadow-hover: 0 20px 40px -15px rgba(0, 0, 0, 0.5);
+    }
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    margin: 0;
+    font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+    background: var(--clerx-bg);
+    color: var(--clerx-text);
+    line-height: 1.6;
+    overflow-x: hidden;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--clerx-text);
+  }
+
+  a {
+    color: var(--clerx-brand-light);
+    text-decoration: none;
+    transition: color 0.2s ease;
+  }
+
+  a:hover {
+    color: #38bdf8;
+  }
+
+  /* Lenis smooth scroll */
+  [data-lenis] {
+    height: auto;
+    overflow: visible;
+  }
+
+  .lenis {
+    height: auto;
+    overflow: visible;
+  }
+
+  .lenis.lenis-smooth {
+    scroll-behavior: auto !important;
+  }
+
+  .lenis.lenis-smooth [data-lenis-prevent] {
+    overscroll-behavior: contain;
+  }
+
+  .lenis.lenis-stopped {
+    overflow: hidden;
+  }
+
+  .lenis.lenis-scrolling {
+    overflow: hidden;
+  }
+
+  /* Hide scrollbar for Chrome, Safari and Opera */
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* Hide scrollbar for IE, Edge and Firefox */
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+}
+
+@layer components {
+  .clerx-card {
+    @apply rounded-xl border border-clerx-border bg-clerx-surface p-6 shadow-sm transition-all duration-300;
+  }
+
+  .clerx-card:hover {
+    @apply shadow-clerx-shadow-hover border-[#22d3ee80];
+  }
+
+  .clerx-btn {
+    @apply inline-flex items-center justify-center rounded-lg px-4 py-2.5 text-sm font-semibold transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-offset-2 disabled:opacity-50 disabled:pointer-events-none;
+  }
+
+  .clerx-btn-primary {
+    @apply clerx-btn bg-clerx-brand text-white focus:ring-clerx-brand-light;
+  }
+
+  .clerx-btn-primary:hover:not(:disabled) {
+    @apply bg-clerx-brand-light;
+  }
+
+  .clerx-btn-ghost {
+    @apply clerx-btn bg-transparent text-clerx-text focus:ring-clerx-border hover:bg-clerx-surface-hover;
+  }
+
+  .clerx-input {
+    @apply block w-full rounded-lg border border-clerx-border bg-clerx-surface px-4 py-2.5 text-sm text-clerx-text focus:ring-2 focus:ring-clerx-brand-light focus:border-transparent transition-all duration-200;
+  }
+
+  .clerx-badge {
+    @apply inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold;
+  }
+
+  .clerx-badge-success {
+    @apply clerx-badge bg-success-subtle text-success-500 border border-success-border;
+  }
+
+  .section-header {
+    @apply mb-8 flex flex-col gap-2;
+  }
+
+  .section-title {
+    @apply text-2xl font-bold tracking-tight;
+  }
+
+  .section-subtitle {
+    @apply text-clerx-text-muted text-sm;
+  }
+
+  .grid-container {
+    @apply max-w-7xl mx-auto px-4 sm:px-6 lg:px-8;
+  }
+
+  .page-container {
+    @apply min-h-screen relative;
+  }
+}
+
+@layer utilities {
+  .text-balance {
+    text-wrap: balance;
+  }
+
+  .reveal {
+    opacity: 0;
+    transform: translateY(30px);
+  }
+
+  .reveal.active {
+    opacity: 1;
+    transform: translateY(0);
+    transition: opacity 0.7s ease-out, transform 0.7s ease-out;
+  }
+
+  .delay-100 { transition-delay: 100ms; }
+  .delay-200 { transition-delay: 200ms; }
+  .delay-300 { transition-delay: 300ms; }
+  .delay-400 { transition-delay: 400ms; }
+  .delay-500 { transition-delay: 500ms; }
+}

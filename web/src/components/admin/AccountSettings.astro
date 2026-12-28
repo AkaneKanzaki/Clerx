@@ -1,0 +1,126 @@
+---
+import { serviceRequest } from '../../lib/api/service';
+type Backup = { name: string; sizeBytes: number; createdAt: string };
+async function load<T>(path: string): Promise<T | null> {
+  try {
+    const response = await serviceRequest(`/api/admin/${path}`);
+    return response.ok ? await response.json() as T : null;
+  } catch {
+    return null;
+  }
+}
+
+const backups = await load<Backup[]>('backups');
+const size = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 });
+---
+
+        <div class="settings-content" id="account-settings">
+          <p id="admin-notice" class="ui-notice error" role="alert" hidden></p>
+          <section id="cadangan" class="surface" aria-labelledby="backup-title">
+            <header class="section-head backup-head">
+              <h2 id="backup-title" class="panel-heading">Cadangan</h2>
+              <form id="backup-form" method="POST"><button type="submit" class="ui-button secondary">Buat cadangan</button></form>
+            </header>
+            {backups && backups.length > 0 ? (
+              <div class="ui-scroll" role="region" aria-label="Daftar cadangan" tabindex="0">
+                <table class="ui-table backup-table">
+                  <thead><tr><th scope="col">Nama berkas</th><th scope="col">Ukuran</th><th scope="col">Dibuat pada</th><th scope="col">Aksi</th></tr></thead>
+                  <tbody>
+                    {backups.map((backup) => (
+                      <tr><th scope="row"><code>{backup.name}</code></th><td>{size.format(backup.sizeBytes / 1e6)} MB</td><td>{new Date(backup.createdAt).toLocaleString('id-ID')}</td><td><button type="button" class="ui-button danger-btn" data-delete-backup={backup.name} aria-label={`Hapus cadangan ${backup.name}`}>Hapus</button></td></tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : <p class:list={['section-body', { 'load-error': !backups }]}>{backups ? 'Belum ada cadangan.' : 'Daftar cadangan tidak dapat dimuat.'}</p>}
+          {backups?.length ? (
+            <dialog id="backup-delete-dialog" class="surface confirm-dialog" aria-labelledby="backup-delete-title" aria-describedby="backup-delete-description">
+              <header class="section-head"><h2 id="backup-delete-title" class="panel-heading">Hapus cadangan?</h2></header>
+              <form class="section-body">
+                <p id="backup-delete-description">Berkas <strong id="backup-delete-name"></strong> akan dihapus permanen dari server.</p>
+                <p id="backup-delete-error" class="ui-notice error" role="alert" hidden></p>
+                <div class="backup-delete-actions">
+                  <button type="button" class="ui-button secondary" id="backup-delete-cancel">Batal</button>
+                  <button type="submit" class="ui-button danger-btn">Hapus cadangan</button>
+                </div>
+              </form>
+            </dialog>
+          ) : null}
+          </section>
+        </div>
+
+<script>
+  const settings = document.querySelector<HTMLElement>('#account-settings');
+  const notice = document.querySelector<HTMLElement>('#admin-notice');
+
+  async function save(control: HTMLButtonElement, path: string, method: string, body?: object, feedback = notice) {
+    if (!settings || !feedback || control.disabled) return;
+    control.disabled = true;
+    const originalLabel = control.textContent;
+    control.textContent = 'Memproses…';
+    feedback.hidden = true;
+
+    try {
+      const response = await fetch(`/api/admin/${path}`, {
+        method,
+        headers: {
+          ...(body ? { 'content-type': 'application/json' } : {}),
+        },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      if (!response.ok) {
+        const data = await response.json().catch(() => null) as { error?: string } | null;
+        throw new Error(data?.error || `Permintaan gagal (${response.status}).`);
+      }
+      location.reload();
+    } catch (error) {
+      feedback.textContent = error instanceof Error ? error.message : 'Permintaan gagal.';
+      feedback.hidden = false;
+      feedback.scrollIntoView({ block: 'nearest' });
+      control.disabled = false;
+      control.textContent = originalLabel;
+    }
+  }
+
+  const backupDialog = document.querySelector<HTMLDialogElement>('#backup-delete-dialog');
+  const backupName = document.querySelector<HTMLElement>('#backup-delete-name');
+  const backupError = document.querySelector<HTMLElement>('#backup-delete-error');
+  const backupCancel = document.querySelector<HTMLButtonElement>('#backup-delete-cancel');
+  const backupSubmit = backupDialog?.querySelector<HTMLButtonElement>('button[type=submit]');
+  if (backupDialog && backupName && backupError && backupCancel && backupSubmit) {
+    for (const button of document.querySelectorAll<HTMLButtonElement>('[data-delete-backup]')) {
+      button.addEventListener('click', () => {
+        backupName.textContent = button.dataset.deleteBackup ?? '';
+        backupError.hidden = true;
+        backupDialog.showModal();
+      });
+    }
+    backupCancel.addEventListener('click', () => backupDialog.close());
+    backupDialog.addEventListener('cancel', event => { if (backupSubmit.disabled) event.preventDefault(); });
+    backupDialog.querySelector('form')?.addEventListener('submit', async event => {
+      event.preventDefault();
+      backupCancel.disabled = true;
+      await save(backupSubmit, 'backups', 'DELETE', { name: backupName.textContent }, backupError);
+      backupCancel.disabled = false;
+    });
+  }
+
+  document.querySelector<HTMLFormElement>('#backup-form')?.addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (event.submitter instanceof HTMLButtonElement) void save(event.submitter, 'backups', 'POST');
+  });
+</script>
+
+<style>
+  .settings-content { display: grid; gap: 1.25rem; min-width: 0; }
+  .section-head, .section-body { margin: 0; padding: var(--panel-space); }
+  .section-head { border-bottom: 1px solid var(--border); }
+  .section-body { display: grid; justify-items: start; gap: 0.75rem; }
+  .ui-table tbody th { font-weight: 650; overflow-wrap: anywhere; }
+  .ui-table td { white-space: nowrap; }
+  .load-error { color: var(--error); }
+  .backup-head { display: flex; flex-wrap: wrap; gap: 0.65rem; align-items: center; justify-content: space-between; }
+  .backup-table code { overflow-wrap: anywhere; }
+  #backup-delete-description { margin: 0; overflow-wrap: anywhere; }
+  .backup-delete-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 0.5rem; width: 100%; }
+</style>
