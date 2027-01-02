@@ -2,8 +2,6 @@
 
 Clerx is a browser-based training-payment tracker and certificate generator for internal teams. The production app runs on a Debian server and is opened by teammates in a web browser.
 
-> **There is no login.** Anyone who can reach Clerx can view and change its data, import and export files, and access settings and backups. Keep it on a trusted private network or behind a VPN; do not expose it directly to the public internet.
-
 ## Applications
 
 | Path | Purpose |
