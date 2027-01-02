@@ -2,69 +2,20 @@
 export const prerender = false;
 import AppLayout from '../layouts/AppLayout.astro';
 import TrainingFolder from '../components/TrainingFolder.astro';
-import { serviceRequest } from '../lib/api/service';
-
-let dataset: { name: string; rowCount: number; version: number; columns: number } | null = null;
-let serviceAvailable = false;
-try {
-  const response = await serviceRequest('/api/datasets/active');
-  serviceAvailable = response.ok || response.status === 404;
-  if (response.ok) {
-    const summary: unknown = await response.json();
-    if (summary && typeof summary === 'object' && 'name' in summary && 'rowCount' in summary) {
-      const candidate = summary as { name: unknown; rowCount: unknown; version?: unknown; columns?: unknown };
-      dataset = {
-        name: String(candidate.name),
-        rowCount: Number(candidate.rowCount),
-        version: typeof candidate.version === 'number' ? candidate.version : 0,
-        columns: Array.isArray(candidate.columns) ? candidate.columns.length : 0,
-      };
-    }
-  }
-} catch { serviceAvailable = false; }
-const format = new Intl.NumberFormat('id-ID');
-const needsImport = serviceAvailable && !dataset;
 ---
 <AppLayout title="Beranda" activeNav="home">
   <section class="opening page-enter" aria-labelledby="home-title">
     <div class="intro">
       <h1 id="home-title">Ruang kerja<br /><span>pelatihan</span></h1>
       <div class="actions">
-        <a class="ui-button payment" href={needsImport ? '/upload' : '/dashboard.web'}>
-          {needsImport ? 'Impor data' : 'Cek pembayaran'}
+        <a class="ui-button payment" href="/dashboard.web">
+          Cek pembayaran
           <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>
         </a>
         <a class="ui-button secondary certificate" href="/sertifikat">Buat sertifikat</a>
       </div>
     </div>
     <div class="art"><TrainingFolder /></div>
-  </section>
-
-  <section class="source surface" aria-labelledby="data-title">
-    <div class="source-name">
-      <span class:list={['file-icon', { unavailable: !serviceAvailable }]}>
-        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 10h18M3 15h18M10 10v10"/>
-        </svg>
-      </span>
-      <div>
-        {dataset && <p>Data aktif</p>}
-        <h2 id="data-title">{dataset?.name ?? (serviceAvailable ? 'Belum ada data' : 'Layanan data terputus')}</h2>
-      </div>
-    </div>
-    {dataset ? (
-      <>
-        <dl>
-          <div><dt>Baris</dt><dd>{format.format(dataset.rowCount)}</dd></div>
-          <div><dt>Kolom</dt><dd>{format.format(dataset.columns)}</dd></div>
-          <div><dt>Versi</dt><dd>{format.format(dataset.version)}</dd></div>
-        </dl>
-        <a href="/upload" class="ui-button secondary">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
-          Impor data
-        </a>
-      </>
-    ) : serviceAvailable ? <p>Mulai dengan CSV, TSV, atau XLSX.</p> : <a class="ui-button secondary" href="/">Coba lagi</a>}
   </section>
 </AppLayout>
 
@@ -89,20 +40,7 @@ const needsImport = serviceAvailable && !dataset;
   .art { width: 100%; max-width: 37rem; justify-self: center; padding: 1.6rem 4% 0 0; pointer-events: none; }
   .opening:has(.payment:is(:hover, :focus-visible)) { --receipt-position: translate(-14px,-24px) rotate(-5deg); }
   .opening:has(.certificate:is(:hover, :focus-visible)) { --diploma-position: translate(12px,-32px) rotate(4deg); }
-  .source { display: flex; gap: 1.5rem; align-items: center; margin-top: 1.4rem; padding: clamp(1.2rem, 2.3vw, 2rem); }
-  .source-name { display: flex; align-items: center; gap: 1rem; flex: 1; min-width: 0; }
-  .file-icon { display: grid; place-items: center; width: 48px; height: 48px; flex: none; border-radius: 14px; color: var(--primary); background: var(--bg-subtle); }
-  .unavailable { color: var(--error); background: var(--error-subtle); }
-  h2 { font-size: clamp(1rem, 1.5vw, 1.15rem); letter-spacing: -.025em; margin: 0; line-height: 1.32; overflow-wrap: anywhere; }
-  dl { display: flex; margin: 0; }
-  dl div { display: flex; flex-direction: column-reverse; border-left: 1px solid var(--border); padding-inline: clamp(.85rem, 2.3vw, 2rem); }
-  p, dt { margin: 0; font-size: .835rem; color: var(--text-muted); }
-  dd { margin: 0; font-size: 1.32rem; font-weight: 720; font-variant-numeric: tabular-nums; letter-spacing: -.04em; }
   @media (max-width: 960px) {
-    .source { flex-wrap: wrap; gap: 1rem; }
-    .source-name { flex-basis: 100%; }
-    dl { margin-right: auto; gap: 1.8rem; }
-    dl div { border: 0; padding: 0; }
     .intro { padding-left: 1.6rem; }
     .opening { grid-template-columns: 53% 47%; min-height: 21rem; }
   }
@@ -113,13 +51,6 @@ const needsImport = serviceAvailable && !dataset;
     h1 { font-size: clamp(2.55rem, 11vw, 3.9rem); }
     .actions { justify-content: center; margin-top: 1.35rem; gap: .6rem; }
     .actions .ui-button { font-size: .875rem; min-height: 46px; padding-inline: .75rem; }
-  }
-  @media (max-width: 480px) {
-    .source { margin-top: 1rem; }
-    .source-name { gap: .7rem; }
-    .source > a, dl { width: 100%; }
-    dl { justify-content: space-between; gap: .5rem; }
-    .file-icon { width: 40px; height: 40px; }
   }
   @media (max-width: 386px) { .actions .ui-button { width: 100%; } }
 </style>

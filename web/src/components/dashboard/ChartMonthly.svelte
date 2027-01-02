@@ -278,8 +278,8 @@
     </div>
   {/if}
 
-  {#if !loading && !error && periods.length}
-    <p class="chart-hint">Klik batang untuk melihat rincian.{showSlider ? ' Geser rentang di bawah grafik untuk melihat periode lain.' : ''}</p>
+  {#if !loading && !error && periods.length && showSlider}
+    <p class="chart-hint">Geser rentang di bawah grafik untuk melihat periode lain.</p>
   {/if}
   <div
     class="chart-wrap" class:daily={urlState.grain === 'day'} class:hidden={loading || Boolean(error) || periods.length === 0}

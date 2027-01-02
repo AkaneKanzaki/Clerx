@@ -10,14 +10,8 @@ const sample = { name: 'Nama Peserta', event: DEFAULT_EVENT, footer: DEFAULT_FOO
 ---
 <AppLayout title="Generator Sertifikat" activeNav="certificates">
   <section class="certificate-page" aria-labelledby="certificate-title">
-    <header class="page-head certificate-heading">
+    <header class="page-head">
       <h1 class="page-title" id="certificate-title">Buat sertifikat</h1>
-      <p class="privacy-mark">
-        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-          <rect x="4.5" y="10" width="15" height="11" rx="2.5"/><path d="M7.5 10V7a4.5 4.5 0 0 1 9 0v3M12 14v3"/>
-        </svg>
-        Berkas diproses di perangkat ini tanpa diunggah ke server.
-      </p>
     </header>
 
     <form id="sertifikat-form" class="certificate-workflow" novalidate>
@@ -140,10 +134,8 @@ const sample = { name: 'Nama Peserta', event: DEFAULT_EVENT, footer: DEFAULT_FOO
   .certificate-page [hidden] { display: none; }
   .certificate-page .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .certificate-workflow:has(#download-btn:not([hidden])) #generate-btn { display: none; }
-  .certificate-heading { align-items: center; gap: .75rem; }
-  .privacy-mark, .preview-heading, .review-heading, .text-action { display: flex; align-items: center; gap: .55rem; }
-  .privacy-mark { margin: 0; font-size: .84rem; color: var(--text-secondary); }
-  .privacy-mark svg, .text-action svg { width: 1.15rem; height: 1.15rem; flex: none; color: var(--primary); }
+  .preview-heading, .review-heading, .text-action { display: flex; align-items: center; gap: .55rem; }
+  .text-action svg { width: 1.15rem; height: 1.15rem; flex: none; color: var(--primary); }
   .certificate-workflow {
     display: grid;
     grid-template-columns: minmax(0, 1.65fr) minmax(22rem, 1fr);

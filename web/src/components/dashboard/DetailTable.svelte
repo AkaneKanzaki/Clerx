@@ -8,24 +8,20 @@
 
   interface Props {
     dataset: DatasetSummary;
+    visibleCols: string[];
     filters: DashboardUrlState['filters'];
     canEdit: boolean;
     onDataChange?: () => void;
   }
 
-  let { dataset, filters, canEdit, onDataChange }: Props = $props();
+  let { dataset, visibleCols, filters, canEdit, onDataChange }: Props = $props();
 
   // ── Types ─────────────────────────────────────────────────────────────────
   type Row = Record<string, unknown>;
   interface Cursor { value: unknown; rid: number }
 
-  const MAX_LOADED_ROWS = 1_000;
   let pageController: AbortController | null = null;
   $effect(() => () => { pageController?.abort(); });
-  // ── Visible columns ───────────────────────────────────────────────────────
-  const visibleCols = $derived(
-    dataset.columns.filter(c => c.role !== 'ignore').map(c => c.name)
-  );
 
   const COLUMN_WIDTH = 176;
   const COLUMN_MIN = 72;
@@ -103,7 +99,6 @@
   }
   // ── State ─────────────────────────────────────────────────────────────────
   let rows = $state<Row[]>([]);
-  let total = $state(0);
   let nextCursor = $state<Cursor | null>(null);
   let maskedColumns = $state<string[]>([]);
   let loading = $state(true);
@@ -151,14 +146,12 @@
       const qs = buildQuery(cursor);
       const result = await apiFetch<{
         rows: Row[];
-        total: number;
         nextCursor: { value: unknown; rid: number } | null;
         maskedColumns: string[];
       }>(`/api/datasets/${dataset.id}/rows?${qs}`, { signal });
       if (signal.aborted) return;
       if (replace) rows = result.rows;
       else rows = [...rows, ...result.rows];
-      total = result.total;
       nextCursor = result.nextCursor;
       maskedColumns = result.maskedColumns;
     } catch (e) {
@@ -170,11 +163,6 @@
         loadingMore = false;
       }
     }
-  }
-
-
-  function loadNextPage() {
-    if (nextCursor && !loadingMore) void loadPage(nextCursor);
   }
 
   // ── Virtual scrolling ─────────────────────────────────────────────────────
@@ -199,14 +187,9 @@
       onChange: (instance) => untrack(() => {
         virtualItems = instance.getVirtualItems();
         totalVirtualSize = instance.getTotalSize();
-        // fetch next page when near bottom
         const range = instance.range;
-        if (
-          range &&
-          range.endIndex >= rows.length - 20 &&
-          rows.length < MAX_LOADED_ROWS
-        ) {
-          loadNextPage();
+        if (range && range.endIndex >= rows.length - 20 && nextCursor && !loadingMore) {
+          void loadPage(nextCursor);
         }
       }),
     });
@@ -332,7 +315,6 @@
       });
       if (dataset.id !== datasetId) return;
       rows = rows.filter(row => String(row._rid) !== rid);
-      total = Math.max(0, total - 1);
       pendingUndo = result.changesetId;
       editCell = null;
       deleteDialog?.close();
@@ -414,14 +396,6 @@
     <div class:list={['ui-notice', { error: toast.kind === 'error' }]} role="alert">{toast.msg}</div>
   {/if}
 
-  <div class="table-meta">
-    <span class="row-count">Menampilkan {numericFormat.format(rows.length)} dari {numericFormat.format(total)} baris cocok</span>
-    {#if nextCursor && rows.length < MAX_LOADED_ROWS}
-      <button class="ui-button secondary" type="button" disabled={loadingMore} aria-busy={loadingMore} onclick={loadNextPage}>{loadingMore ? 'Memuat…' : `Muat lagi (${numericFormat.format(Math.min(100, total - rows.length))})`}</button>
-    {:else if nextCursor}
-      <span>Gunakan filter untuk mempersempit lebih dari {MAX_LOADED_ROWS.toLocaleString('id-ID')} baris.</span>
-    {/if}
-  </div>
   {#if pendingUndo}
     <div class="ui-notice undo-notice" role="status">Baris terhapus. <button type="button" class="ui-button secondary" disabled={undoBusy} onclick={undoDelete}>{undoBusy ? 'Memulihkan…' : 'Urungkan'}</button></div>
   {/if}
@@ -437,8 +411,7 @@
     <p class="status-msg">Tidak ada baris yang cocok.</p>
   {:else}
     <div class="ui-scroll scroll-container" role="region" aria-label="Baris dataset" bind:this={scrollEl}>
-      <table class="data-table" style:width={`${tableWidth}px`}>
-        <caption class="visually-hidden">{dataset.name}: tabel data, gunakan gulir horizontal untuk melihat kolom lainnya.</caption>
+      <table class="data-table" aria-label="Data pelatihan" style:width={`${tableWidth}px`}>
         <colgroup>
           <col style:width={`${ROW_GUTTER}px`} />
           {#each visibleCols as col (col)}<col style:width={`${columnWidth(col)}px`} />{/each}
@@ -518,11 +491,6 @@
     </div>
     {#if loadingMore}
       <p class="status-msg" role="status">Memuat lebih banyak baris…</p>
-    {:else if nextCursor && rows.length >= MAX_LOADED_ROWS}
-      <div class="table-cap-notice">
-        <span>Menampilkan {rows.length.toLocaleString('id-ID')} baris pertama dari total {total.toLocaleString('id-ID')}.</span>
-        <button type="button" class="ui-button secondary load-more-btn" onclick={loadNextPage}>Muat 100 baris lagi</button>
-      </div>
     {/if}
   {/if}
 
@@ -547,8 +515,7 @@
 
 <style>
   .detail-table-wrap { display: grid; gap: 0.55rem; min-width: 0; }
-  .table-meta, .status-msg { margin: 0; color: var(--text-secondary); font-size: 0.875rem; }
-  .table-meta { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .6rem; }
+  .status-msg { margin: 0; color: var(--text-secondary); font-size: 0.875rem; }
   .undo-notice { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
   .audit-summary { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: .75rem 1rem; color: var(--text-secondary); }
   .audit-summary summary { color: var(--text-primary); cursor: pointer; font-weight: 650; }
@@ -600,6 +567,4 @@
   .data-table .action-head { text-align: center; }
   .btn-delete { margin: auto; padding-inline: 0.55rem; color: var(--error); font-weight: 650; }
   .btn-delete:hover { background: var(--error-subtle); }
-  .table-cap-notice { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.5rem 0.75rem; background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: 0.8125rem; color: var(--text-secondary); }
-  .load-more-btn { font-size: 0.75rem; padding: 0.25rem 0.6rem; cursor: pointer; }
 </style>

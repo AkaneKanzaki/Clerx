@@ -358,6 +358,9 @@
   let overviewLoading = $state(true);
   let overviewError = $state('');
   let importConfirming = $state(false);
+  const visibleCols = $derived(dataset.columns
+    .filter(column => column.role !== 'ignore' && column.name.trim().toLowerCase() !== 'bulan')
+    .map(column => column.name));
   let tableSearchColumn = $state('');
   let tableSearchValue = $state('');
   let globalStatus = $state<'Belum' | 'Terisi' | ''>('');
@@ -796,7 +799,7 @@
           <label class="ui-field">Kolom pencarian
             <select class="ui-input" bind:value={tableSearchColumn}>
               <option value="">Pilih kolom</option>
-              {#each dataset.columns.filter(column => column.role !== 'ignore') as column (column.name)}<option value={column.name}>{column.name}</option>{/each}
+              {#each visibleCols as col (col)}<option value={col}>{col}</option>{/each}
             </select>
           </label>
           <label class="ui-field">Cari nilai
@@ -839,15 +842,12 @@
           {/each}
         </div>
       {/if}
-      <DetailTable {dataset} filters={tableFilters} {canEdit} onDataChange={loadOverview} />
+      <DetailTable {dataset} {visibleCols} filters={tableFilters} {canEdit} onDataChange={loadOverview} />
     </section>
   {/if}
 
   <section class="surface bi-card" aria-labelledby="visual-title" bind:this={diagnosisPanel}>
-    <div class="chart-header">
-      <h2 id="visual-title" class="panel-heading">Status dan jadwal</h2>
-      <p class="scope-note">Status dan grafik hanya menghitung baris bertanggal.</p>
-    </div>
+    <h2 id="visual-title" class="panel-heading chart-header">Status dan jadwal</h2>
     <div class="chart-controls">
       <div class="grain-toggle chart-views" role="group" aria-label="Tampilan grafik">
         {#each diagnosisViews as view (view.id)}
@@ -1076,7 +1076,7 @@
   .page-head { position: relative; z-index: 2; margin: 0; align-items: center; }
   .head-brand { max-width: 100%; overflow-wrap: anywhere; }
   .dataset-meta, .dataset-meta span, .dash-toolbar, .data-options button, .export-notice a,
-  .table-preview-actions, .card-header-bar, .table-preview-header, .chart-header, .chart-controls,
+  .table-preview-actions, .card-header-bar, .table-preview-header, .chart-controls,
   .version-actions, .history-actions, .confirm-summary, .overview-error {
     display: flex;
     flex-wrap: wrap;
@@ -1134,7 +1134,7 @@
   .metric-pair:last-child:nth-child(2), .status-empty { grid-column: 2 / -1; }
   .status-empty { align-self: center; margin: var(--panel-space); color: var(--text-muted); }
   .pair-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .25rem .65rem; }
-  .pair-head span, .scope-note { font-size: .82rem; color: var(--text-muted); }
+  .pair-head span { font-size: .82rem; color: var(--text-muted); }
   .pair-bar { overflow: hidden; border-radius: 6px; background: var(--sky); }
   .pair-bar.empty { background: var(--border); }
   .pair-bar span { display: block; height: 100%; background: var(--hint); }
@@ -1163,7 +1163,7 @@
 
   .table-preview-surface, .bi-card { padding: var(--panel-space); }
   .table-preview-surface { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
-  .table-preview-header, .card-header-bar, .chart-header, .chart-controls { justify-content: space-between; }
+  .table-preview-header, .card-header-bar, .chart-controls { justify-content: space-between; }
   .table-preview-header h2 { scroll-margin-top: 1rem; }
   .table-controls, .search-controls, .range-controls, .schedule-filters {
     display: grid;
@@ -1187,7 +1187,7 @@
   .filter-chip:is(:hover, :focus-visible) { color: var(--error); background: var(--error-subtle); border-color: var(--error-border); }
 
   .chart-header, .chart-controls, .card-header-bar { margin-bottom: 1rem; }
-  .scope-note, .modal-description, .rollback-confirm :is(h3, p), .history-state { margin: 0; }
+  .modal-description, .rollback-confirm :is(h3, p), .history-state { margin: 0; }
   .grain-toggle, .column-actions { display: flex; gap: .25rem; padding: .25rem; background: var(--bg-subtle); border-radius: 12px; }
   .grain-btn, .column-actions .ui-button {
     display: inline-flex; align-items: center; justify-content: center; gap: .4rem;
