@@ -388,6 +388,59 @@ describe('exports and queue behavior', () => {
     assert.equal(bytes[1], 0x4b);
   });
 
+  test('filtered export matches status variants on a configured dimension and preserves the source text', async () => {
+    const h = await start();
+    const staged = await createDataset(h, 'ID,Tanggal,Amount,Secret\nS1,2026-03-01,7,SUDAH\nS2,,8,sudah diisi\nS3,2026-03-03,9,belum diisi');
+    await confirmImport(h, staged);
+    const dataset = staged.dataset ?? staged.result.datasetId;
+    await h.store.write(async db => {
+      await db.run(`INSERT INTO settings(key, value) VALUES ('analysis_metrics', ?)`, [JSON.stringify(['Secret'])]);
+    });
+    const response = await fetch(`${h.base}/api/datasets/${dataset}/exports`, {
+      method: 'POST', headers: headers({ 'content-type': 'application/json' }),
+      body: JSON.stringify({
+        format: 'csv', scope: 'filtered', delimiter: ',', bom: false,
+        query: { dataset, grain: 'month', measures: [{ fn: 'count', as: 'rows' }], filters: [{ col: 'Secret', op: 'eq', value: 'Terisi' }] },
+      }),
+    });
+    const queued = await json(response, 200);
+    const finished = await pollJob(h, queued.id);
+    assert.equal(finished.status, 'completed', JSON.stringify(finished));
+    assert.equal(finished.rowsRead, 2);
+    const download = await fetch(`${h.base}/api/exports/${queued.id}/download`);
+    assert.equal(download.status, 200);
+    const csv = await download.text();
+    assert.match(csv, /S1.*SUDAH/);
+    assert.match(csv, /S2.*sudah diisi/);
+    assert.doesNotMatch(csv, /S3/);
+  });
+
+  test('filtered export includes undated rows when the table has no date filter', async () => {
+    const h = await start();
+    const staged = await createDataset(h, 'ID,Tanggal,Amount,Secret\nD1,2026-03-01,7,one\nD2,,8,two\nD3,2026-03-03,9,three');
+    assert.equal(staged.rowsAccepted, 3, JSON.stringify(staged));
+    await confirmImport(h, staged);
+    const dataset = staged.dataset ?? staged.result.datasetId;
+    const response = await fetch(`${h.base}/api/datasets/${dataset}/exports`, {
+      method: 'POST', headers: headers({ 'content-type': 'application/json' }),
+      body: JSON.stringify({
+        format: 'csv', scope: 'filtered',
+        query: { dataset, grain: 'month', measures: [{ fn: 'count', as: 'rows' }], groupBy: [], filters: [], limit: 5000 },
+        delimiter: ',', bom: false,
+      }),
+    });
+    const queued = await json(response, 200);
+    const finished = await pollJob(h, queued.id);
+    assert.equal(finished.status, 'completed', JSON.stringify(finished));
+    assert.equal(finished.rowsRead, 3, JSON.stringify(finished));
+    const download = await fetch(`${h.base}/api/exports/${queued.id}/download`);
+    assert.equal(download.status, 200);
+    const csv = await download.text();
+    assert.match(csv, /D1/);
+    assert.match(csv, /D2/);
+    assert.match(csv, /D3/);
+  });
+
   test('bounds the waiting queue and cancels queued work', async () => {
     const h = await start({ maxQueuedJobs: 1 });
     const bigCsv = ['ID,Tanggal,Amount,Secret', ...Array.from({ length: 80_000 }, (_, i) => `B${i},2026-01-01,${i},s`)].join('\n');

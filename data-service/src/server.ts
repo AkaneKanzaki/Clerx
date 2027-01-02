@@ -11,7 +11,7 @@ import { z } from 'zod';
 import { HttpError } from './errors.js';
 import { Store, dataset, emitChange, literal, normalizeTimestamp, quote, snapshot, viewerMasks, type DB, type Row, type User } from './store.js';
 import { INTERNAL_USER, internalAccess, type InternalRequest } from './identity.js';
-import { aggregate, compileFilters } from './queries.js';
+import { aggregate, analysisMetrics, compileFilters, getSetting, statusPredicate, type CompiledFilters } from './queries.js';
 import { registerJobs } from './jobs.js';
 
 export type CreateServiceOptions = {
@@ -123,11 +123,6 @@ function convertedChanges(ds: DatasetSummary, changes: Record<string, unknown>):
   }
   return out;
 }
-async function getSetting(db: DB, key: string): Promise<string | null> {
-  const rows = await db.all(`SELECT value FROM settings WHERE key = ?`, [key]);
-  const v = rows[0]?.value;
-  return v === undefined || v === null ? null : String(v);
-}
 async function setSetting(db: DB, key: string, value: string): Promise<void> {
   await db.run(`INSERT INTO settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [key, value]);
 }
@@ -152,8 +147,7 @@ async function tableColumns(db: DB, table: string): Promise<string[]> {
   const rows = await db.all(`SELECT column_name FROM information_schema.columns WHERE table_schema = 'main' AND table_name = ? ORDER BY ordinal_position`, [table]);
   return rows.map((r) => String(r.column_name));
 }
-async function matchingCount(db: DB, ds: DatasetSummary, filters: QueryFilter[], masked: string[]): Promise<number> {
-  const compiled = compileFilters(ds.columns, filters, masked);
+async function matchingCount(db: DB, ds: DatasetSummary, compiled: CompiledFilters): Promise<number> {
   const rows = await db.all(`SELECT count(*) AS c FROM ${quote(ds.id)} WHERE NOT _deleted AND (${compiled.sql})`, compiled.params);
   return Number(rows[0]?.c ?? 0);
 }
@@ -189,18 +183,58 @@ async function restoreChangeset(db: DB, ds: DatasetSummary, changesetId: string,
   await bumpDataset(db, ds.id);
   return { restoredRows: Number(countRows[0]?.c ?? 0), changesetId };
 }
+async function computeOverview(db: DB, id: string): Promise<{
+  rowCount: number;
+  datedRowCount: number;
+  undatedCount: number;
+  updatedAt: string | null;
+  minDate: string | null;
+  maxDate: string | null;
+  statuses: Array<{ column: string; belum: number; terisi: number }>;
+}> {
+  const summary = await dataset(db, id);
+  const table = quote(id);
+  const dateColumn = summary.dateColumn;
+  const dateSql = dateColumn ? `try_cast(${quote(dateColumn)} AS DATE)` : 'NULL::DATE';
+  const totals = await db.all(`
+    SELECT count(*) AS row_count,
+      sum(CASE WHEN ${dateSql} IS NOT NULL THEN 1 ELSE 0 END) AS dated_count,
+      sum(CASE WHEN ${dateSql} IS NULL THEN 1 ELSE 0 END) AS undated_count,
+      min(${dateSql}) AS min_date,
+      max(${dateSql}) AS max_date,
+      max(_updated_at) AS updated_at
+    FROM ${table} WHERE NOT _deleted
+  `);
+  const total = totals[0] ?? {};
+  const { columns: statusColumns } = await analysisMetrics(db, summary.columns);
+  const statuses = [];
+  for (const column of statusColumns) {
+    const counts = await db.all(`
+      SELECT
+        sum(CASE WHEN ${statusPredicate(column, 'Belum')} THEN 1 ELSE 0 END) AS belum,
+        sum(CASE WHEN ${statusPredicate(column, 'Terisi')} THEN 1 ELSE 0 END) AS terisi
+      FROM ${table} WHERE NOT _deleted AND ${dateSql} IS NOT NULL
+    `);
+    statuses.push({ column, belum: Number(counts[0]?.belum ?? 0), terisi: Number(counts[0]?.terisi ?? 0) });
+  }
+  const date = (value: unknown): string | null => value === null || value === undefined ? null : String(value).slice(0, 10);
+  return {
+    rowCount: Number(total.row_count ?? 0),
+    datedRowCount: Number(total.dated_count ?? 0),
+    undatedCount: Number(total.undated_count ?? 0),
+    updatedAt: normalizeTimestamp(total.updated_at) ?? null,
+    minDate: date(total.min_date),
+    maxDate: date(total.max_date),
+    statuses,
+  };
+}
+
 async function computeMetrics(db: DB): Promise<{ columns: string[]; available: string[] }> {
   const id = await activeId(db);
   if (!id) return { columns: [], available: [] };
   let ds: DatasetSummary;
   try { ds = await dataset(db, id); } catch { return { columns: [], available: [] }; }
-  const available = ds.columns.filter((c) => c.role === 'dimension').map((c) => c.name);
-  const raw = await getSetting(db, 'analysis_metrics');
-  let stored: string[] | null = null;
-  if (raw) { try { const p = JSON.parse(raw); stored = Array.isArray(p) ? p.map(String) : Array.isArray(p?.columns) ? p.columns.map(String) : null; } catch { stored = null; } }
-  const configured = stored?.filter((c) => available.includes(c)) ?? [];
-  const columns = configured.length ? configured : available.filter((c) => /status/i.test(c));
-  return { columns, available };
+  return analysisMetrics(db, ds.columns);
 }
 async function settingsObject(db: DB): Promise<Record<string, string | null>> {
   const rows = await db.all(`SELECT key, value FROM settings WHERE key <> 'csrf_secret' ORDER BY key`);
@@ -259,6 +293,11 @@ export async function createService(options: CreateServiceOptions): Promise<Serv
     res.json(result);
   }));
 
+  app.get('/api/datasets/:id/overview', ah(async (req, res) => {
+    const { id } = datasetIdParamSchema.parse(req.params);
+    res.json(await store.read((db) => computeOverview(db, id)));
+  }));
+
   app.get('/api/datasets/:id', ah(async (req, res) => {
     const { id } = datasetIdParamSchema.parse(req.params);
     res.json(await store.read((db) => dataset(db, id)));
@@ -270,7 +309,8 @@ export async function createService(options: CreateServiceOptions): Promise<Serv
     const result = await store.read(async (db) => {
       const ds = await dataset(db, id);
       const masked = await masksFor(db, (req as Ctx).user, ds);
-      const count = await matchingCount(db, ds, filters, masked);
+      const compiled = await compileFilters(db, ds.columns, filters, masked);
+      const count = await matchingCount(db, ds, compiled);
       return { count, total: count };
     });
     res.json(result);
@@ -287,7 +327,7 @@ export async function createService(options: CreateServiceOptions): Promise<Serv
     const result = await store.read(async (db) => {
       const ds = await dataset(db, id);
       const masked = await masksFor(db, (req as Ctx).user, ds);
-      const compiled = compileFilters(ds.columns, parsed.filters, masked);
+      const compiled = await compileFilters(db, ds.columns, parsed.filters, masked);
       let sortCol = '_rid';
       let sortType = 'BIGINT';
       let dir = 'ASC';
@@ -308,8 +348,7 @@ export async function createService(options: CreateServiceOptions): Promise<Serv
         cursorParams.push(parsed.cursor.rid);
       }
       const base = `FROM ${quote(id)} WHERE NOT _deleted AND (${compiled.sql})`;
-      const totalRows = await db.all(`SELECT count(*) AS c ${base}`, compiled.params);
-      const total = Number(totalRows[0]?.c ?? 0);
+      const total = await matchingCount(db, ds, compiled);
       const activeCols = ds.columns.filter((c) => c.role !== 'ignore');
       const selectCols = ['_rid', '_version', '_deleted', '_updated_at', ...activeCols.map((c) => quote(c.name))].join(', ');
       const order = parsed.sort ? `(${sortExpr} IS NULL) ASC, ${sortExpr} ${dir} NULLS LAST, _rid ASC` : '_rid ASC';
@@ -383,8 +422,8 @@ export async function createService(options: CreateServiceOptions): Promise<Serv
     const outcome = await store.write(async (db) => {
       const ds = await dataset(db, id);
       const changes = convertedChanges(ds, body.changes);
-      const compiled = compileFilters(ds.columns, body.filters, []);
-      const count = await matchingCount(db, ds, body.filters, []);
+      const compiled = await compileFilters(db, ds.columns, body.filters);
+      const count = await matchingCount(db, ds, compiled);
       if (count !== body.expectedRows) throw new HttpError(409, 'Jumlah baris tidak cocok');
       const backup = count ? await createBackupSnapshot(db, ds, `NOT _deleted AND (${compiled.sql})`, compiled.params) : null;
       if (count) {
@@ -405,8 +444,8 @@ export async function createService(options: CreateServiceOptions): Promise<Serv
     const body = bulkDeleteSchema.parse(req.body ?? {});
     const outcome = await store.write(async (db) => {
       const ds = await dataset(db, id);
-      const compiled = compileFilters(ds.columns, body.filters, []);
-      const count = await matchingCount(db, ds, body.filters, []);
+      const compiled = await compileFilters(db, ds.columns, body.filters);
+      const count = await matchingCount(db, ds, compiled);
       if (count !== body.expectedRows) throw new HttpError(409, 'Jumlah baris tidak cocok');
       const backup = count ? await createBackupSnapshot(db, ds, `NOT _deleted AND (${compiled.sql})`, compiled.params) : null;
       if (count) await db.run(`UPDATE ${quote(id)} SET _deleted = true, _version = _version + 1, _updated_at = current_timestamp WHERE NOT _deleted AND (${compiled.sql})`, compiled.params);

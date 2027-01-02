@@ -1,126 +1,279 @@
 ---
 import { serviceRequest } from '../../lib/api/service';
+
 type Backup = { name: string; sizeBytes: number; createdAt: string };
-async function load<T>(path: string): Promise<T | null> {
-  try {
-    const response = await serviceRequest(`/api/admin/${path}`);
-    return response.ok ? await response.json() as T : null;
-  } catch {
-    return null;
-  }
+let backups: Backup[] | null = null;
+try {
+  const response = await serviceRequest('/api/admin/backups');
+  if (response.ok) backups = await response.json() as Backup[];
+} catch {
+  // Keep the settings page available when the data service is offline.
 }
 
-const backups = await load<Backup[]>('backups');
-const size = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 });
+const date = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'long' });
+const number = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 });
+function fileSize(bytes: number) {
+  if (bytes >= 1e9) return `${number.format(bytes / 1e9)} GB`;
+  if (bytes >= 1e6) return `${number.format(bytes / 1e6)} MB`;
+  if (bytes >= 1e3) return `${number.format(bytes / 1e3)} kB`;
+  return `${number.format(bytes)} B`;
+}
 ---
 
-        <div class="settings-content" id="account-settings">
-          <p id="admin-notice" class="ui-notice error" role="alert" hidden></p>
-          <section id="cadangan" class="surface" aria-labelledby="backup-title">
-            <header class="section-head backup-head">
-              <h2 id="backup-title" class="panel-heading">Cadangan</h2>
-              <form id="backup-form" method="POST"><button type="submit" class="ui-button secondary">Buat cadangan</button></form>
-            </header>
-            {backups && backups.length > 0 ? (
-              <div class="ui-scroll" role="region" aria-label="Daftar cadangan" tabindex="0">
-                <table class="ui-table backup-table">
-                  <thead><tr><th scope="col">Nama berkas</th><th scope="col">Ukuran</th><th scope="col">Dibuat pada</th><th scope="col">Aksi</th></tr></thead>
-                  <tbody>
-                    {backups.map((backup) => (
-                      <tr><th scope="row"><code>{backup.name}</code></th><td>{size.format(backup.sizeBytes / 1e6)} MB</td><td>{new Date(backup.createdAt).toLocaleString('id-ID')}</td><td><button type="button" class="ui-button danger-btn" data-delete-backup={backup.name} aria-label={`Hapus cadangan ${backup.name}`}>Hapus</button></td></tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : <p class:list={['section-body', { 'load-error': !backups }]}>{backups ? 'Belum ada cadangan.' : 'Daftar cadangan tidak dapat dimuat.'}</p>}
-          {backups?.length ? (
-            <dialog id="backup-delete-dialog" class="surface confirm-dialog" aria-labelledby="backup-delete-title" aria-describedby="backup-delete-description">
-              <header class="section-head"><h2 id="backup-delete-title" class="panel-heading">Hapus cadangan?</h2></header>
-              <form class="section-body">
-                <p id="backup-delete-description">Berkas <strong id="backup-delete-name"></strong> akan dihapus permanen dari server.</p>
-                <p id="backup-delete-error" class="ui-notice error" role="alert" hidden></p>
-                <div class="backup-delete-actions">
-                  <button type="button" class="ui-button secondary" id="backup-delete-cancel">Batal</button>
-                  <button type="submit" class="ui-button danger-btn">Hapus cadangan</button>
-                </div>
-              </form>
-            </dialog>
-          ) : null}
-          </section>
-        </div>
+<section id="cadangan" aria-labelledby="backup-title">
+  <div id="account-settings" class="surface">
+    <div class="storage">
+      <h2 id="backup-title">Cadangan lokal</h2>
+      <p>Salinan basis data tersimpan di folder <code>backups</code> pada server.</p>
+      <form id="backup-form" method="POST">
+        <button type="submit" class="ui-button">
+          <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M9 3v12M3 9h12" /></svg>
+          <span>Buat cadangan</span>
+        </button>
+      </form>
+      <p id="admin-notice" class="ui-notice error" role="alert" hidden></p>
+    </div>
+    <svg class="archive" viewBox="0 0 334 164" fill="none" stroke="var(--brand-dark)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+      <g fill="var(--primary)">
+        <path d="M18 47v66a57 20 0 0 0 114 0V47z" />
+        <path d="M18 47v44a57 20 0 0 0 114 0V47z" fill="var(--sky)" />
+        <path d="M18 47v22a57 20 0 0 0 114 0V47z" fill="var(--sky)" />
+        <ellipse cx="75" cy="47" rx="57" ry="20" fill="var(--bg-surface)" />
+        <path d="M35 69l7 2m-7 20 7 2m-7 20 7 2" stroke="var(--bg-surface)" stroke-width="4" />
+      </g>
+      <path d="M150 80h33m-11-11 11 11-11 11" stroke="var(--primary)" stroke-width="4" />
+      <path d="M201 72V33h44l11 11h60v67l-24 27z" fill="var(--primary)" />
+      <path d="M214 96V19h69l19 19v58z" fill="var(--bg-surface)" />
+      <path d="M283 19v19h19" fill="var(--sky)" />
+      <path d="M228 39h28m-28 11h58m-58 11h45" stroke="var(--primary)" stroke-width="3" />
+      <path d="M189 75h110l-7 63H182z" fill="var(--sky)" />
+      <path d="M299 75l17-17v53l-24 27z" fill="var(--primary)" />
+      <rect x="220" y="94" width="44" height="21" rx="4" fill="var(--bg-surface)" />
+      <path d="M232 104.5h20" />
+    </svg>
+    <p class="safety">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 2 3.5 5v6c0 5 4 9 8.5 11 4.5-2 8.5-6 8.5-11V5zM12 7v5m0 4v.1" />
+      </svg>
+      Simpan juga salinan di disk lain agar data tetap aman jika disk server rusak.
+    </p>
+  </div>
+
+  {backups?.length ? (
+    <div class="history surface">
+      <header>
+        <h3 class="panel-heading">Riwayat cadangan</h3>
+        <p class="summary">
+          <span>{number.format(backups.length)} berkas</span>
+          <span>Total {fileSize(backups.reduce((sum, backup) => sum + backup.sizeBytes, 0))}</span>
+        </p>
+      </header>
+      <ol class="backups" role="list" aria-label="Daftar cadangan, mulai dari yang terbaru">
+        {backups.map((backup, index) => (
+          <li>
+            <svg class="file" width="26" height="30" viewBox="0 0 26 30" fill="var(--bg-subtle)" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 5a3 3 0 0 1 3-3h10l7 7v16a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3z" />
+              <path d="M16 2v7h7M8 15h10M8 20h7" />
+            </svg>
+            <div class="details">
+              <time datetime={backup.createdAt}>{date.format(new Date(backup.createdAt))}</time>
+              {index === 0 && <span class="latest">Terbaru</span>}
+              <code>{backup.name}</code>
+            </div>
+            <span class="size">{fileSize(backup.sizeBytes)}</span>
+            <button type="button" class="delete" data-delete-backup={backup.name} aria-label={`Hapus cadangan ${backup.name}`} aria-haspopup="dialog">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" aria-hidden="true">
+                <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7" />
+              </svg>
+              Hapus
+            </button>
+          </li>
+        ))}
+      </ol>
+      <dialog id="backup-delete-dialog" class="confirm-dialog" aria-labelledby="backup-delete-title" aria-describedby="backup-delete-name backup-delete-description">
+        <header class="modal-header"><h2 id="backup-delete-title">Hapus cadangan ini?</h2></header>
+        <form class="modal-body">
+          <code id="backup-delete-name"></code>
+          <p id="backup-delete-description">Berkas ini akan dihapus permanen dari server. Data aktif tetap tersimpan.</p>
+          <p id="backup-delete-error" class="ui-notice error" role="alert" hidden></p>
+          <div class="backup-delete-actions">
+            <button type="button" class="ui-button secondary" id="backup-delete-cancel">Batal</button>
+            <button type="submit" class="ui-button danger-btn"><span>Hapus cadangan</span></button>
+          </div>
+        </form>
+      </dialog>
+    </div>
+  ) : backups ? (
+    <div class="empty surface">
+      <svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M4 17 9 6h14l5 11v8H4zM4 17h7l2 4h6l2-4h7" />
+      </svg>
+      <div>
+        <h3 class="panel-heading">Belum ada cadangan</h3>
+        <p>Cadangkan data pelatihan sebelum melakukan impor atau perubahan.</p>
+      </div>
+    </div>
+  ) : (
+    <div class="empty surface">
+      <div>
+        <h3 class="panel-heading">Daftar cadangan tidak dapat dimuat</h3>
+        <p>Periksa sambungan ke server.</p>
+      </div>
+      <a class="ui-button secondary" href={Astro.url.pathname}>Muat ulang daftar</a>
+    </div>
+  )}
+</section>
 
 <script>
-  const settings = document.querySelector<HTMLElement>('#account-settings');
-  const notice = document.querySelector<HTMLElement>('#admin-notice');
+  const create = document.querySelector<HTMLButtonElement>('#backup-form button')!;
+  const notice = document.querySelector<HTMLElement>('#admin-notice')!;
+  const dialog = document.querySelector<HTMLDialogElement>('#backup-delete-dialog');
 
-  async function save(control: HTMLButtonElement, path: string, method: string, body?: object, feedback = notice) {
-    if (!settings || !feedback || control.disabled) return;
+  async function save(control: HTMLButtonElement, feedback: HTMLElement, name?: string) {
+    if (control.disabled) return;
+    const label = control.querySelector('span')!;
+    const originalLabel = label.textContent;
     control.disabled = true;
-    const originalLabel = control.textContent;
-    control.textContent = 'Memproses…';
+    label.textContent = name ? 'Menghapus…' : 'Membuat cadangan…';
     feedback.hidden = true;
 
     try {
-      const response = await fetch(`/api/admin/${path}`, {
-        method,
-        headers: {
-          ...(body ? { 'content-type': 'application/json' } : {}),
-        },
-        body: body ? JSON.stringify(body) : undefined,
-      });
-      if (!response.ok) {
-        const data = await response.json().catch(() => null) as { error?: string } | null;
-        throw new Error(data?.error || `Permintaan gagal (${response.status}).`);
+      const response = await fetch('/api/admin/backups', name ? {
+        method: 'DELETE',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name }),
+      } : { method: 'POST' });
+      if (response.ok) {
+        location.reload();
+        return;
       }
-      location.reload();
-    } catch (error) {
-      feedback.textContent = error instanceof Error ? error.message : 'Permintaan gagal.';
-      feedback.hidden = false;
-      feedback.scrollIntoView({ block: 'nearest' });
-      control.disabled = false;
-      control.textContent = originalLabel;
+      const data = await response.json().catch(() => null) as { error?: string } | null;
+      feedback.textContent = data?.error || `Permintaan gagal (${response.status}). Coba lagi.`;
+    } catch {
+      feedback.textContent = 'Sambungan ke server terputus. Muat ulang daftar untuk memeriksa hasilnya.';
     }
+    label.textContent = originalLabel;
+    control.disabled = false;
+    feedback.hidden = false;
+    feedback.scrollIntoView({ block: 'nearest' });
+    control.focus({ preventScroll: true });
   }
 
-  const backupDialog = document.querySelector<HTMLDialogElement>('#backup-delete-dialog');
-  const backupName = document.querySelector<HTMLElement>('#backup-delete-name');
-  const backupError = document.querySelector<HTMLElement>('#backup-delete-error');
-  const backupCancel = document.querySelector<HTMLButtonElement>('#backup-delete-cancel');
-  const backupSubmit = backupDialog?.querySelector<HTMLButtonElement>('button[type=submit]');
-  if (backupDialog && backupName && backupError && backupCancel && backupSubmit) {
+  create.form!.addEventListener('submit', event => {
+    event.preventDefault();
+    void save(create, notice);
+  });
+
+  if (dialog) {
+    const filename = dialog.querySelector<HTMLElement>('#backup-delete-name')!;
+    const error = dialog.querySelector<HTMLElement>('#backup-delete-error')!;
+    const cancel = dialog.querySelector<HTMLButtonElement>('#backup-delete-cancel')!;
+    const remove = dialog.querySelector<HTMLButtonElement>('button[type=submit]')!;
+    let opener: HTMLButtonElement;
     for (const button of document.querySelectorAll<HTMLButtonElement>('[data-delete-backup]')) {
       button.addEventListener('click', () => {
-        backupName.textContent = button.dataset.deleteBackup ?? '';
-        backupError.hidden = true;
-        backupDialog.showModal();
+        opener = button;
+        filename.textContent = button.dataset.deleteBackup!;
+        error.hidden = true;
+        dialog.showModal();
+        cancel.focus();
       });
     }
-    backupCancel.addEventListener('click', () => backupDialog.close());
-    backupDialog.addEventListener('cancel', event => { if (backupSubmit.disabled) event.preventDefault(); });
-    backupDialog.querySelector('form')?.addEventListener('submit', async event => {
+    cancel.addEventListener('click', () => dialog.close());
+    dialog.addEventListener('close', () => opener.focus());
+    dialog.addEventListener('cancel', event => { if (remove.disabled) event.preventDefault(); });
+    remove.form!.addEventListener('submit', async event => {
       event.preventDefault();
-      backupCancel.disabled = true;
-      await save(backupSubmit, 'backups', 'DELETE', { name: backupName.textContent }, backupError);
-      backupCancel.disabled = false;
+      cancel.disabled = true;
+      await save(remove, error, opener.dataset.deleteBackup);
+      cancel.disabled = remove.disabled;
     });
   }
-
-  document.querySelector<HTMLFormElement>('#backup-form')?.addEventListener('submit', (event) => {
-    event.preventDefault();
-    if (event.submitter instanceof HTMLButtonElement) void save(event.submitter, 'backups', 'POST');
-  });
 </script>
 
 <style>
-  .settings-content { display: grid; gap: 1.25rem; min-width: 0; }
-  .section-head, .section-body { margin: 0; padding: var(--panel-space); }
-  .section-head { border-bottom: 1px solid var(--border); }
-  .section-body { display: grid; justify-items: start; gap: 0.75rem; }
-  .ui-table tbody th { font-weight: 650; overflow-wrap: anywhere; }
-  .ui-table td { white-space: nowrap; }
-  .load-error { color: var(--error); }
-  .backup-head { display: flex; flex-wrap: wrap; gap: 0.65rem; align-items: center; justify-content: space-between; }
-  .backup-table code { overflow-wrap: anywhere; }
-  #backup-delete-description { margin: 0; overflow-wrap: anywhere; }
-  .backup-delete-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 0.5rem; width: 100%; }
+  #cadangan { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
+  #account-settings {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 38%;
+    align-items: center;
+    background: var(--bg-subtle);
+  }
+  .storage { padding: clamp(1.25rem, 3vw, 2.5rem); }
+  #backup-title { margin: 0; font: 750 1.65rem/1.2 var(--font-display); letter-spacing: -.035em; }
+  .storage > p:first-of-type, .empty p { margin: .4rem 0 0; color: var(--text-secondary); }
+  .storage code { font-weight: 650; color: var(--primary); }
+  #backup-form { margin-top: 1.3rem; }
+  #admin-notice { margin-top: 1rem; }
+  .ui-button { min-height: 44px; white-space: normal; }
+  .archive { display: block; width: min(94%, 22rem); justify-self: center; }
+  .safety {
+    display: flex;
+    align-items: center;
+    gap: .65rem;
+    grid-column: 1 / -1;
+    margin: 0;
+    padding: .9rem clamp(1.25rem, 3vw, 2.5rem);
+    color: var(--text-secondary);
+    font-size: .875rem;
+    background: var(--bg-surface);
+    border-top: 1px solid var(--border);
+    border-radius: 0 0 var(--radius-md) var(--radius-md);
+  }
+  .safety svg, .empty svg { flex: none; color: var(--hint); }
+  .empty, .history > header { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; padding: var(--panel-space); }
+  .empty > div { flex: 1 1 15rem; }
+  .empty p { font-size: .9rem; }
+  .history { font-variant-numeric: tabular-nums; }
+  .history > header { justify-content: space-between; gap: .5rem 1rem; padding-block: 1.2rem; }
+  .summary { display: flex; flex-wrap: wrap; margin: 0; font-size: .875rem; font-weight: 650; color: var(--primary); }
+  .summary span + span { padding-left: .85rem; margin-left: .85rem; border-left: 1px solid var(--border-strong); }
+  .backups { margin: 0; padding: 0; list-style: none; }
+  .backups li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: .3rem 1.25rem;
+    padding: 1rem var(--panel-space);
+    border-top: 1px solid var(--border);
+  }
+  .file { color: var(--primary); }
+  .details { display: flex; align-items: baseline; flex-wrap: wrap; gap: .2rem .75rem; }
+  .details time { font-weight: 680; }
+  .latest { color: var(--primary); font-size: .8rem; font-weight: 700; }
+  code { font: 400 .82rem/1.5 var(--font-mono); overflow-wrap: anywhere; }
+  .details code { flex-basis: 100%; color: var(--text-muted); }
+  .size { font-size: .875rem; color: var(--text-secondary); }
+  .delete {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: .45rem;
+    min-height: 44px;
+    padding: 0 .75rem;
+    border: 0;
+    border-radius: var(--radius-sm);
+    color: var(--error);
+    background: transparent;
+    font-size: .875rem;
+    font-weight: 650;
+    cursor: pointer;
+  }
+  .delete:is(:hover, :focus-visible) { background: var(--error-subtle); }
+  .modal-body { grid-template-columns: minmax(0, 1fr); }
+  #backup-delete-name { display: block; padding: .75rem; background: var(--bg-subtle); border-radius: var(--radius-sm); }
+  #backup-delete-description { margin: 0; color: var(--text-secondary); }
+  .backup-delete-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .85rem; margin-top: .5rem; }
+  #backup-delete-cancel:focus { outline: 2px solid var(--brand-dark); outline-offset: 3px; }
+  @media (max-width: 42rem) {
+    #account-settings { grid-template-columns: minmax(0, 1fr); }
+    .archive { grid-row: 1; width: min(73%, 15rem); margin-top: 1rem; }
+    .storage { padding-top: .75rem; }
+    #backup-form button { width: 100%; }
+    .backups li { grid-template-columns: minmax(0, 1fr) auto; padding-block: 1rem .6rem; }
+    .file { display: none; }
+    .details { grid-column: 1 / -1; }
+    .delete { margin-right: -.5rem; }
+    .safety { align-items: flex-start; }
+  }
 </style>

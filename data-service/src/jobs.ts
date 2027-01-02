@@ -7,7 +7,7 @@ import express, { type Express, type Request, type Response } from 'express';
 import ExcelJS from 'exceljs';
 import {
   exportRequestSchema, importConfirmSchema, importPreviewOptionsSchema, uploadMetadataSchema,
-  type ColumnDefinition, type DatasetSummary, type ExportRequest, type ImportConfirm, type JobStatus, type QuerySpec,
+  type ColumnDefinition, type DatasetSummary, type ExportQuerySpec, type ExportRequest, type ImportConfirm, type JobStatus, type QuerySpec,
 } from '@sistem-informasi/shared';
 import { internalAccess, type InternalRequest } from './identity.js';
 import { HttpError } from './errors.js';
@@ -436,7 +436,7 @@ export async function registerJobs(app: Express, store: Store, options: {
     const context = await store.read(async db => ({ summary: await loadDataset(db, datasetId), masks: await viewerMasks(db, owner) }));
     const summary = context.summary;
     const masks = [...new Set([...request.masks, ...context.masks])];
-    const query: QuerySpec = request.query ?? { dataset: datasetId, grain: 'month', range: { from: '1970-01-01', to: '9999-12-31' }, measures: [{ fn: 'count', as: 'rows' }], groupBy: summary.dateColumn ? [summary.dateColumn] : [], filters: [], limit: 5000 };
+    const query: ExportQuerySpec = request.query ?? { dataset: datasetId, grain: 'month', range: { from: '1970-01-01', to: '9999-12-31' }, measures: [{ fn: 'count', as: 'rows' }], groupBy: summary.dateColumn ? [summary.dateColumn] : [], filters: [], limit: 5000 };
     const path = String(row.stage_path);
     let rowsRead = 0;
     let streamedBytes = 0;
@@ -450,7 +450,7 @@ export async function registerJobs(app: Express, store: Store, options: {
         const columns = summary.columns.filter(column => !masks.includes(column.name));
         const headers = columns.map(column => column.name);
         const compiled = await store.read(async db => {
-          const predicate = compileFilters(summary.columns, query.filters ?? [], masks);
+          const predicate = await compileFilters(db, summary.columns, query.filters ?? [], masks);
           let sql = predicate.sql; let params = [...predicate.params];
           if (query.range) {
             if (!summary.dateColumn) throw new HttpError(400, 'Rentang tanggal memerlukan kolom tanggal');
@@ -492,7 +492,9 @@ export async function registerJobs(app: Express, store: Store, options: {
         await settleJob(jobId, { ...row, stage_path: path, kind: 'export' });
         return { result: { exportId: jobId, columns: headers }, rowsRead };
       }
-      const records = await store.read(db => aggregate(db, summary, query, masks));
+      const range = query.range;
+      if (!range) throw new HttpError(400, 'Rentang tanggal wajib untuk ekspor ringkasan');
+      const records = await store.read(db => aggregate(db, summary, { ...query, range }, masks));
       const headers = [...new Set(records.flatMap(record => Object.keys(record)))];
       if (!records.length) headers.push(...request.exportColumns);
       const workbook = request.format === 'xlsx' ? new ExcelJS.stream.xlsx.WorkbookWriter({ filename: path, useStyles: false, useSharedStrings: false }) : null;

@@ -20,12 +20,47 @@ function typed(col: string, type: string): string {
   return `CAST(? AS ${type})`;
 }
 
-export function compileFilters(columns: ColumnDefinition[], filters: QueryFilter[], masked: string[] = []): { sql: string; params: unknown[] } {
+export async function getSetting(db: DB, key: string): Promise<string | null> {
+  const rows = await db.all(`SELECT value FROM settings WHERE key = ?`, [key]);
+  const v = rows[0]?.value;
+  return v === undefined || v === null ? null : String(v);
+}
+
+export async function analysisMetrics(db: DB, columns: ColumnDefinition[]): Promise<{ columns: string[]; available: string[] }> {
+  const available = columns.filter((c) => c.role === 'dimension').map((c) => c.name);
+  const raw = await getSetting(db, 'analysis_metrics');
+  let configured: string[] = [];
+  if (raw) {
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      const values = Array.isArray(parsed) ? parsed : parsed && typeof parsed === 'object' && 'columns' in parsed ? parsed.columns : [];
+      if (Array.isArray(values)) configured = values.map(String).filter((name) => available.includes(name));
+    } catch { configured = []; }
+  }
+  return { columns: configured.length ? configured : available.filter((name) => /status/i.test(name)), available };
+}
+
+export function statusPredicate(column: string, status: 'Belum' | 'Terisi'): string {
+  const values = status === 'Belum' ? "'belum', 'belum terisi', 'belum diisi'" : "'terisi', 'sudah', 'sudah terisi', 'sudah diisi'";
+  return `lower(trim(cast(${quote(column)} AS VARCHAR))) IN (${values})`;
+}
+
+export type CompiledFilters = { sql: string; params: unknown[] };
+
+export async function compileFilters(db: DB, columns: ColumnDefinition[], filters: QueryFilter[], masked: string[] = []): Promise<CompiledFilters> {
   if (!filters.length) return { sql: 'TRUE', params: [] };
+  let statusColumns: string[] | undefined;
   const parts: string[] = [];
   const params: unknown[] = [];
   for (const filter of filters) {
     const { type } = assertColumn(columns, filter.col, masked);
+    if (filter.op === 'eq' && (filter.value === 'Belum' || filter.value === 'Terisi')) {
+      statusColumns ??= (await analysisMetrics(db, columns)).columns;
+      if (statusColumns.includes(filter.col)) {
+        parts.push(statusPredicate(filter.col, filter.value));
+        continue;
+      }
+    }
     const q = quote(filter.col);
     switch (filter.op) {
       case 'eq': parts.push(`${q} = ${typed(filter.col, type)}`); params.push(filter.value); break;
@@ -75,7 +110,7 @@ export async function aggregate(db: DB, ds: DatasetSummary, spec: QuerySpec, mas
     }
     measureSql.push(`${expr} AS ${quote(m.as)}`);
   }
-  const compiled = compileFilters(ds.columns, spec.filters, masked);
+  const compiled = await compileFilters(db, ds.columns, spec.filters, masked);
   const trunc = spec.grain === 'month' ? 'month' : 'day';
   const periodExpr = `CAST(date_trunc('${trunc}', CAST(${quote(ds.dateColumn)} AS DATE)) AS DATE)`;
   const groupExprs = spec.groupBy.map((g) => quote(g));

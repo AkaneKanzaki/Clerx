@@ -26,6 +26,7 @@ function target(operation: string, method: string): { path: string; schema?: Sch
   if (operation === 'rows') return method === 'GET' ? { path: 'rows' } : null;
   if (operation === 'columns') return method === 'POST' ? { path: 'columns' } : null;
   if (operation === 'rows/count') return method === 'GET' ? { path: 'rows/count' } : null;
+  if (operation === 'overview') return method === 'GET' ? { path: 'overview' } : null;
   const row = /^rows\/(.+)$/.exec(operation);
   if (row) {
     if (method === 'PATCH') {

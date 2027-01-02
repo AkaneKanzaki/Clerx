@@ -1,68 +1,134 @@
 ---
 export const prerender = false;
 import AppLayout from '../layouts/AppLayout.astro';
-import { LIMITS } from '../lib/certificates/core';
-const limit = new Intl.NumberFormat('id-ID').format(LIMITS.rows);
+import templateUrl from '../lib/certificates/assets/Template.png?url';
+import { DEFAULT_EVENT, DEFAULT_FOOTER, FIELDS, LIMITS, TEMPLATE_SIZE } from '../lib/certificates/core';
+
+const number = new Intl.NumberFormat('id-ID');
+const { width, height } = TEMPLATE_SIZE;
+const sample = { name: 'Nama Peserta', event: DEFAULT_EVENT, footer: DEFAULT_FOOTER };
 ---
-<AppLayout title="Generator Sertifikat" activeNav="dashboard">
-  <div class="sertifikat-page">
-    <header class="page-head page-enter">
-      <div>
-        <h1 class="page-title">Generator Sertifikat</h1>
-        <p class="page-intro">Buat sertifikat massal dari template PNG 1240 × 886 dan data XLSX, XLS, CSV, atau PDF berlapis teks. Semua sertifikat PDF digabung dalam satu berkas. Berkas diproses lokal di browser dan tidak diunggah.</p>
-      </div>
+<AppLayout title="Generator Sertifikat" activeNav="certificates">
+  <section class="certificate-page" aria-labelledby="certificate-title">
+    <header class="page-head certificate-heading">
+      <h1 class="page-title" id="certificate-title">Buat sertifikat</h1>
+      <p class="privacy-mark">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="4.5" y="10" width="15" height="11" rx="2.5"/><path d="M7.5 10V7a4.5 4.5 0 0 1 9 0v3M12 14v3"/>
+        </svg>
+        Berkas diproses di perangkat ini tanpa diunggah ke server.
+      </p>
     </header>
 
-    <section class="surface panel-enter" aria-labelledby="form-title">
-      <header class="section-head"><h2 id="form-title" class="panel-heading">Konfigurasi Pembuatan</h2></header>
-      <form id="sertifikat-form" class="section-body">
+    <form id="sertifikat-form" class="certificate-workflow" novalidate>
+      <div class="preview-column surface">
+        <div class="preview-heading">
+          <h2 class="panel-heading" id="preview-title"><span class="sample-label">Contoh sertifikat</span><span class="live-label">Pratinjau sertifikat</span></h2>
+          <span>{width} × {height} px</span>
+        </div>
+        <figure class="certificate-frame" aria-labelledby="preview-title">
+          <canvas id="certificate-preview" width={width} height={height} aria-label="Pratinjau sertifikat untuk peserta terpilih" hidden></canvas>
+          <svg class="sample" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Contoh tata letak nama peserta, acara, lokasi, dan tanggal">
+            <image href={templateUrl} width={width} height={height} />
+            {FIELDS.map(field => {
+              const lines = sample[field.key].split('\n');
+              const size = Math.min(field.size, (field.bottom - field.top) / (lines.length * 1.2));
+              return <g fill={field.color} font-weight={field.weight} font-size={size} text-anchor="middle">
+                <rect x={field.cover.x} y={field.cover.y} width={field.cover.width} height={field.cover.height} fill={field.cover.color} />
+                {lines.map((line, index) => <text x={field.x} y={field.y + (index - (lines.length - 1) / 2) * size * 1.2}>{line}</text>)}
+              </g>;
+            })}
+          </svg>
+        </figure>
+        <label class="ui-field participant-picker">Pratinjau peserta
+          <select class="ui-input" id="certificate-participant" aria-describedby="participant-guidance"></select>
+          <small class="sr-only" id="participant-guidance">Pilih peserta untuk melihat sertifikatnya.</small>
+        </label>
+      </div>
+
+      <section class="surface source-section" aria-current="step" aria-labelledby="source-title">
+        <h2 class="panel-heading" id="source-title">Daftar peserta</h2>
+        <label id="certificate-dropzone" class="file-dropzone" for="certificate-data">
+          <svg class="upload-symbol" aria-hidden="true" viewBox="0 0 80 72" fill="none" stroke-linejoin="round" stroke-linecap="round">
+            <rect x="10" y="11" width="42" height="52" rx="5" transform="rotate(-12 31 37)" fill="var(--sky)" />
+            <path d="M27 5h24l13 13v41a5 5 0 0 1-5 5H27a5 5 0 0 1-5-5V10a5 5 0 0 1 5-5Z" fill="white" stroke="currentColor" stroke-width="2.5" />
+            <path d="M51 5v13h13M31 26h24v18H31zM31 34h24M40 26v18" stroke="currentColor" stroke-width="2.5" />
+            <circle cx="61" cy="54" r="15" fill="var(--hint)"/><path d="M61 61V47m-6 6 6-6 6 6" stroke="white" stroke-width="3"/>
+          </svg>
+          <span class="file-browse ui-button"><span class="choose-file">Pilih berkas</span><span class="replace-file">Ganti berkas</span></span>
+          <span class="drag-hint">atau seret berkas ke sini</span>
+          <input id="certificate-data" class="file-input" type="file" name="data" accept=".xlsx,.xls,.csv,.pdf" required aria-describedby="file-guidance file-limits" />
+        </label>
+        <div class="file-meta" aria-live="polite"><strong id="certificate-file-name"></strong><span id="certificate-file-size"></span></div>
+        <div class="file-requirements">
+          <p id="file-guidance">XLSX, XLS, CSV, atau PDF dengan lapisan teks. <span>PDF hasil pindai perlu OCR.</span></p>
+          <p id="file-limits">Maks. {number.format(LIMITS.inputBytes / 1024 / 1024)} MiB · {number.format(LIMITS.rows)} peserta · {number.format(LIMITS.pdfPages)} halaman PDF</p>
+        </div>
+      </section>
+
+      <section id="certificate-mapping" class="surface mapping-section" aria-labelledby="mapping-title" hidden>
+        <div class="review-heading">
+          <h2 class="panel-heading" id="mapping-title">Pengaturan</h2>
+          <p class="roster-count" id="certificate-roster-count"></p>
+        </div>
+        <p id="certificate-mapping-notice" role="status"></p>
         <fieldset id="certificate-fields" class="fields-grid">
-          <legend class="sr-only">Pengaturan sertifikat</legend>
-          <label class="ui-field">
-            Berkas data (XLSX, XLS, CSV, atau PDF berlapis teks; maksimal 10 MiB, {limit} peserta)
-            <input class="ui-input file-input" type="file" name="data" accept=".xlsx,.xls,.csv,.pdf" required />
+          <legend class="sr-only">Pemetaan data peserta</legend>
+          <label class="ui-field sheet-field" id="sheet-field" hidden>Sheet sumber
+            <select class="ui-input" name="sheet" disabled aria-label="Pilih sheet data"></select>
           </label>
-          <p class="ui-field template-note">Template PNG asli 1240 × 886 piksel digunakan tanpa mengubah resolusi. Hasil PDF berisi satu halaman per peserta dalam satu berkas; keluaran PNG tetap diunduh sebagai ZIP.</p>
-          <label class="ui-field">
-            Format keluaran
-            <select class="ui-input" name="format">
-              <option value="pdf">PDF</option>
-              <option value="png">PNG</option>
-              <option value="both">PDF + PNG</option>
-            </select>
+          <label class="ui-field">Baris judul
+            <input class="ui-input" type="number" name="headerRow" value="0" min="0" max={LIMITS.sourceRows} step="1" inputmode="numeric" aria-describedby="header-guidance" />
+            <small id="header-guidance">0 = otomatis</small>
           </label>
-          <label class="ui-field">
-            Sheet (XLSX/XLS)
-            <select class="ui-input" name="sheet" disabled>
-              <option value="">Pilih berkas terlebih dahulu</option>
-            </select>
-          </label>
-          <label class="ui-field">
-            Baris judul (0 = otomatis)
-            <input class="ui-input" type="number" name="headerRow" value="0" min="0" max="10000" step="1" />
-          </label>
-          <label class="ui-field">
-            Label kegiatan (opsional)
-            <textarea class="ui-input" name="batchLabel" rows="2">BBAP ONBOARDING MANTRI&#10;BATCH 014</textarea>
-          </label>
-          <label class="ui-field">
-            Lokasi &amp; tanggal (opsional)
-            <input class="ui-input" type="text" name="locationDate" value="SURABAYA, 01 - 05 DESEMBER 2026" />
+          <label class="ui-field">Kolom nama peserta
+            <select class="ui-input" name="nameColumn" aria-label="Pilih kolom nama peserta"><option value="">Pilih kolom nama</option></select>
           </label>
         </fieldset>
-
-        <p class="limits">Maksimal: berkas 10 MiB; 1.000 peserta; 100 halaman PDF; ZIP 16 MiB per bagian. Teks yang melampaui area template ditolak, tidak dipotong. PDF pindai tanpa lapisan teks tidak didukung (tidak ada OCR di browser).</p>
-        <p id="sertifikat-status" class="ui-notice" role="status" hidden></p>
-        <progress id="certificate-progress" class="certificate-progress" max="100" hidden></progress>
-
-        <div class="actions">
-          <button type="submit" class="ui-button" id="generate-btn">Buat Sertifikat</button>
-          <button type="button" class="ui-button secondary" id="download-btn" hidden>Unduh ZIP</button>
-          <button type="button" class="ui-button danger" id="cancel-btn" hidden>Batalkan</button>
+        <button type="button" class="text-action" id="inspect-again">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-1.1 5M20 4v7h-7"/></svg>
+          Periksa ulang
+        </button>
+        <div class="row-errors" hidden>
+          <strong>Perbaiki baris ini sebelum ekspor</strong>
+          <ul id="certificate-row-errors"></ul>
         </div>
-      </form>
-    </section>
-  </div>
+        <details class="roster-details">
+          <summary>Tinjau daftar peserta</summary>
+          <ul id="certificate-row-list" class="roster-list" aria-label="Peserta yang akan dibuatkan sertifikat" tabindex="0"></ul>
+        </details>
+        <details class="output-settings">
+          <summary>Isi dan format sertifikat</summary>
+          <div class="output-fields">
+            <label class="ui-field">Nama acara atau batch
+              <textarea class="ui-input" name="batchLabel" rows="2">{DEFAULT_EVENT}</textarea>
+            </label>
+            <label class="ui-field">Lokasi dan tanggal
+              <input class="ui-input" type="text" name="locationDate" value={DEFAULT_FOOTER} maxlength="2000" />
+            </label>
+            <label class="ui-field">Format unduhan
+              <select class="ui-input" name="format"><option value="pdf">Satu PDF gabungan</option><option value="png">PNG dalam ZIP</option><option value="both">PDF gabungan dan ZIP PNG</option></select>
+              <small>ZIP maks. {number.format(LIMITS.batchBytes / 1024 / 1024)} MiB per bagian.</small>
+            </label>
+          </div>
+        </details>
+        <div id="certificate-export-options" class="export-panel" hidden>
+          <button type="submit" class="ui-button" id="generate-btn">Buat sertifikat</button>
+        </div>
+      </section>
+
+      <section id="certificate-progress-panel" class="surface progress-panel" aria-labelledby="progress-title" hidden>
+        <h2 class="sr-only" id="progress-title">Status pemrosesan</h2>
+        <p id="sertifikat-status" class="ui-notice" role="status" aria-live="polite" aria-atomic="true" hidden></p>
+        <progress id="certificate-progress" max="100" hidden aria-label="Kemajuan ekspor sertifikat"></progress>
+        <p class="progress-caption">Biarkan tab ini terbuka hingga unduhan selesai.</p>
+        <div class="progress-actions">
+          <button type="button" class="ui-button" id="download-btn" hidden>Unduh hasil</button>
+          <button type="button" class="ui-button secondary" id="cancel-btn" hidden>Batalkan</button>
+        </div>
+      </section>
+    </form>
+  </section>
 </AppLayout>
 
 <script>
@@ -70,14 +136,116 @@ const limit = new Intl.NumberFormat('id-ID').format(LIMITS.rows);
 </script>
 
 <style>
-  .sertifikat-page { display: grid; gap: 1.5rem; }
-  .section-head, .section-body { padding: var(--panel-space); }
-  .section-head { border-bottom: 1px solid var(--border); }
-  .section-body { display: grid; gap: 1.25rem; }
-  .fields-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 1rem; margin: 0; padding: 0; border: 0; }
-  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .file-input { padding-block: 0.55rem; }
-  .limits { color: var(--muted); margin: 0; }
-  .certificate-progress { inline-size: 100%; block-size: 0.5rem; }
-  .actions { display: flex; flex-wrap: wrap; gap: 0.75rem; justify-content: flex-start; }
+  .certificate-page { --studio-space: clamp(1rem, 2vw, 1.5rem); }
+  .certificate-page [hidden] { display: none; }
+  .certificate-page .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .certificate-workflow:has(#download-btn:not([hidden])) #generate-btn { display: none; }
+  .certificate-heading { align-items: center; gap: .75rem; }
+  .privacy-mark, .preview-heading, .review-heading, .text-action { display: flex; align-items: center; gap: .55rem; }
+  .privacy-mark { margin: 0; font-size: .84rem; color: var(--text-secondary); }
+  .privacy-mark svg, .text-action svg { width: 1.15rem; height: 1.15rem; flex: none; color: var(--primary); }
+  .certificate-workflow {
+    display: grid;
+    grid-template-columns: minmax(0, 1.65fr) minmax(22rem, 1fr);
+    grid-template-rows: auto auto auto 1fr;
+    align-items: start;
+    column-gap: var(--studio-space);
+  }
+  .certificate-workflow > section { grid-column: 2; padding: var(--studio-space); }
+  .mapping-section, .progress-panel { margin-top: 1rem; }
+  .preview-column { grid-area: 1 / 1 / 5 / 2; overflow: hidden; }
+  .preview-heading, .review-heading { justify-content: space-between; flex-wrap: wrap; }
+  .preview-heading { padding: 1rem var(--studio-space); }
+  .preview-heading > span, .ui-field small, .progress-caption, .file-meta span {
+    font-size: .79rem;
+    font-weight: 450;
+    color: var(--text-muted);
+  }
+  .certificate-frame { margin: 0; padding: clamp(1rem, 3vw, 2.75rem); background: var(--bg-subtle); }
+  .certificate-frame :is(canvas, svg) {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1240 / 886;
+    box-shadow: 0 12px 24px -9px rgb(8 47 86 / 25%);
+  }
+  .certificate-frame canvas:not([hidden]) + .sample, .preview-column:has(canvas:not([hidden])) .sample-label,
+  .preview-column:has(canvas[hidden]) .live-label, .participant-picker:has(select:empty),
+  .certificate-workflow:has(.mapping-section:is([hidden], [inert])) .participant-picker { display: none; }
+  .participant-picker { padding: 1rem var(--studio-space); }
+  .file-dropzone {
+    display: flex;
+    position: relative;
+    align-items: center;
+    flex-direction: column;
+    gap: .6rem;
+    margin-block: 1rem;
+    padding: clamp(1.5rem, 3.5vw, 3rem) 1rem;
+    border: 2px dashed var(--sky);
+    border-radius: var(--radius-md);
+    background: var(--bg-app);
+    color: var(--primary);
+    cursor: pointer;
+  }
+  .upload-symbol { width: 5rem; height: 4.5rem; margin-bottom: .6rem; }
+  .file-browse { min-width: 9rem; }
+  .drag-hint { color: var(--text-secondary); font-size: .84rem; }
+  .file-input { position: absolute; inset: 0; width: 100%; height: 100%; min-width: 0; opacity: 0; cursor: pointer; }
+  .file-dropzone:focus-within { outline: 3px solid var(--primary); outline-offset: 3px; }
+  .file-dropzone:is(:hover, :focus-within, [data-dragging]) { background: var(--bg-subtle); border-color: var(--primary); }
+  .file-dropzone[data-dragging] { border-style: solid; }
+  .file-dropzone:has(:invalid) .replace-file, .file-dropzone:has(:valid) :is(.choose-file, .drag-hint),
+  .source-section:has(:invalid) .file-meta, .source-section:has(:valid) .file-requirements { display: none; }
+  .file-dropzone:has(:valid) { flex-direction: row; justify-content: space-between; padding: .75rem 1rem; }
+  .file-dropzone:has(:valid) .upload-symbol { width: 2.5rem; height: auto; margin: 0; }
+  .file-meta, .file-requirements { display: grid; gap: .3rem; font-size: .84rem; color: var(--text-secondary); overflow-wrap: anywhere; }
+  .file-meta strong { color: var(--brand-dark); }
+  .file-requirements p, .roster-count { margin: 0; }
+  .file-requirements span { color: var(--error); }
+  #file-limits { color: var(--text-muted); font-size: .79rem; }
+  .roster-count, .text-action { font-size: .84rem; color: var(--primary); font-weight: 700; }
+  #certificate-mapping-notice { font-size: .85rem; margin: .4rem 0 1rem; color: var(--text-secondary); overflow-wrap: anywhere; }
+  .mapping-section:has(.export-panel[hidden]) #certificate-mapping-notice { color: var(--error); }
+  .fields-grid, .output-fields { display: grid; gap: .85rem; }
+  .fields-grid { grid-template-columns: minmax(6.1rem, 1fr) minmax(0, 2fr); border: 0; margin: 0; padding: 0; min-width: 0; }
+  .sheet-field { grid-column: 1 / -1; }
+  .certificate-page .ui-input { font-weight: 450; text-overflow: ellipsis; }
+  .text-action { margin: 0 0 .35rem auto; min-height: 44px; padding: 0; background: none; border: 0; cursor: pointer; }
+  .text-action:hover, summary:hover { color: var(--primary-hover); text-decoration: underline; text-underline-offset: .2em; }
+  .row-errors { margin-bottom: 1rem; padding: .85rem; color: var(--error); background: var(--error-subtle); border-radius: var(--radius-sm); font-size: .85rem; overflow-wrap: anywhere; }
+  .row-errors ul { margin: .5rem 0 0; padding-left: 1.15rem; }
+  details { border-top: 1px solid var(--border); }
+  summary { min-height: 44px; padding-block: .85rem; cursor: pointer; font-size: .9rem; font-weight: 700; }
+  summary::marker { color: var(--primary); }
+  .roster-details:has(ul:empty) { display: none; }
+  .roster-list { max-height: 14rem; overflow: auto; margin: 0 0 1rem; padding: 0; list-style: none; font-size: .83rem; font-variant-numeric: tabular-nums; }
+  .roster-list :global(li) { display: grid; grid-template-columns: auto 1fr auto; gap: .65rem; padding: .55rem; overflow-wrap: anywhere; }
+  .roster-list :global(.roster-source), .roster-list :global(.roster-position) { color: var(--text-muted); }
+  .roster-list :global(li[data-active='true']) { background: var(--bg-subtle); color: var(--brand-dark); font-weight: 700; }
+  .export-panel { margin-top: 1rem; }
+  #generate-btn, .progress-panel progress { width: 100%; }
+  .progress-panel progress { display: block; margin-top: .85rem; height: .75rem; accent-color: var(--primary); }
+  .progress-caption { margin: .7rem 0 0; }
+  .progress-panel:has(progress[hidden]) .progress-caption { display: none; }
+  .progress-actions { display: grid; gap: .6rem; }
+  .progress-actions:has(button:not([hidden])) { margin-top: 1rem; }
+  .progress-actions .ui-button { white-space: normal; min-height: 44px; height: auto; }
+  .progress-actions #cancel-btn { color: var(--error); border-color: var(--error-border); }
+  @media (min-width: 901px) and (min-height: 760px) {
+    .preview-column { position: sticky; top: 1.25rem; }
+    .certificate-frame :is(canvas, svg) { max-width: calc((100dvh - 21rem) * 1.4); margin-inline: auto; }
+  }
+  @media (max-width: 900px) {
+    .certificate-workflow { display: flex; flex-direction: column; align-items: stretch; }
+    .preview-column { margin-bottom: 1rem; }
+    .file-dropzone { padding: 1.25rem 1rem; }
+    .upload-symbol { width: 3.75rem; height: auto; margin-bottom: .15rem; }
+    .certificate-page .ui-input { font-size: 1rem; }
+  }
+  @media (max-width: 420px) {
+    .fields-grid { grid-template-columns: minmax(0, 1fr); }
+    .preview-heading { gap: .35rem; }
+    .preview-heading > span { font-size: .72rem; }
+  }
+  @media (hover: none) { .drag-hint { display: none; } }
 </style>

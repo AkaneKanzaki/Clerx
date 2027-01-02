@@ -14,22 +14,22 @@ export const TEMPLATE_SIZE = { width: 1240, height: 886 } as const;
 export const DEFAULT_EVENT = 'BBAP ONBOARDING MANTRI\nBATCH 014';
 export const DEFAULT_FOOTER = 'SURABAYA, 01 - 05 DESEMBER 2026';
 export type Certificate = { name: string; event: string; footer: string; source: number };
-export type Options = { sheet: string; headerRow: number; event: string; footer: string; format: 'pdf' | 'png' | 'both' };
+export type OutputFormat = 'pdf' | 'png' | 'both';
+export type Options = { sheet: string; headerRow: number; nameColumn: string; event: string; footer: string; format: OutputFormat };
 export type RecordRow = { values: Record<string, string>; source: number };
+export type Roster = { table: string[][] } | { records: RecordRow[] };
+export type Mapping = { headerRow: number; columns: string[]; nameColumn: string };
 const NAME_HEADERS: Record<string, true> = { NAMA: true, 'NAMA LENGKAP': true, 'NAMA PESERTA': true, 'NAMA LENGKAP PESERTA': true, NAME: true, 'FULL NAME': true };
 export const normalizeHeader = (value: string) => value.trim().toUpperCase();
 export const normalizeLines = (value: string) => value.replace(/\\n/g, '\n').replace(/\r\n?/g, '\n').replace(/\t/g, ' ').trim();
 
-export function headersOf(cells: string[]): string[] {
+function headersOf(cells: string[]): string[] {
   const headers = cells.map(normalizeHeader);
   const seen = new Set<string>();
   for (const header of headers) {
     if (!header) continue;
     if (seen.has(header)) throw new Error(`Kolom berulang: ${header}. Beri nama kolom yang unik.`);
     seen.add(header);
-  }
-  if (headers.filter(header => Object.hasOwn(NAME_HEADERS, header)).length !== 1) {
-    throw new Error('Baris judul harus memiliki tepat satu kolom NAMA (atau NAME / NAMA LENGKAP / NAMA PESERTA).');
   }
   return headers;
 }
@@ -51,13 +51,30 @@ export function detectHeaderRow(table: readonly string[][]): number {
   return best.row;
 }
 
-export function tableRecords(table: string[][], requestedHeaderRow: number): RecordRow[] {
-  if (table.length > LIMITS.sourceRows) throw new Error(`Batas data ${LIMITS.sourceRows} baris sumber. Pecah berkas terlebih dahulu.`);
-  const headerRow = requestedHeaderRow === 0 ? detectHeaderRow(table) : requestedHeaderRow;
-  if (!Number.isInteger(headerRow) || headerRow < 1 || headerRow > table.length) throw new Error('Nomor baris judul berada di luar data. Gunakan 0 untuk deteksi otomatis.');
-  const headers = headersOf(table[headerRow - 1]);
-  if (headers.length > LIMITS.columns) throw new Error(`Maksimal ${LIMITS.columns} kolom.`);
-  const nameHeader = headers.find(header => Object.hasOwn(NAME_HEADERS, header))!;
+export function mapRoster(roster: Roster, requestedHeaderRow: number, selectedName = ''): Mapping {
+  let headerRow = requestedHeaderRow;
+  let columns: string[];
+  if ('table' in roster) {
+    const { table } = roster;
+    if (table.length > LIMITS.sourceRows) throw new Error(`Batas data ${LIMITS.sourceRows} baris sumber. Pecah berkas terlebih dahulu.`);
+    if (!headerRow) headerRow = detectHeaderRow(table);
+    if (!Number.isInteger(headerRow) || headerRow < 1 || headerRow > table.length) throw new Error('Nomor baris judul berada di luar data. Gunakan 0 untuk deteksi otomatis.');
+    columns = headersOf(table[headerRow - 1]);
+    if (!columns.some(Boolean)) throw new Error(`Baris ${headerRow} kosong. Pilih baris yang memuat judul kolom.`);
+  } else {
+    if (headerRow !== 0 && headerRow !== 1) throw new Error('Untuk PDF berisi pasangan kolom dan nilai, gunakan baris judul 0 atau 1.');
+    headerRow = 1;
+    const fields = new Set<string>();
+    for (const record of roster.records) for (const field of Object.keys(record.values)) fields.add(field);
+    columns = [...fields];
+  }
+  if (columns.length > LIMITS.columns) throw new Error(`Maksimal ${LIMITS.columns} kolom.`);
+  const candidates = columns.filter(column => Object.hasOwn(NAME_HEADERS, column));
+  const nameColumn = selectedName || (candidates.length === 1 ? candidates[0] : '');
+  return { headerRow, columns, nameColumn: columns.includes(nameColumn) ? nameColumn : '' };
+}
+
+export function tableRecords(table: string[][], { headerRow, columns: headers, nameColumn: nameHeader }: Mapping): RecordRow[] {
   const records: RecordRow[] = [];
   let rosterEvent = '';
   if (headers.includes('PERSONAL NUMBER') && headers.includes('NO')) {
@@ -83,13 +100,12 @@ export function tableRecords(table: string[][], requestedHeaderRow: number): Rec
   return records;
 }
 
-export function certificatesFromRecords(records: RecordRow[], options: Pick<Options, 'event' | 'footer'>): Certificate[] {
+export function certificatesFromRecords(records: RecordRow[], options: Pick<Options, 'event' | 'footer' | 'nameColumn'>): Certificate[] {
   if (!records.length) throw new Error('Tidak ada peserta setelah baris judul.');
   if (records.length > LIMITS.rows) throw new Error(`Maksimal ${LIMITS.rows} peserta per proses. Pecah berkas terlebih dahulu.`);
   return records.map(({ values, source }) => {
-    const names = Object.keys(values).filter(key => Object.hasOwn(NAME_HEADERS, normalizeHeader(key)));
-    if (names.length !== 1 || !values[names[0]].trim()) throw new Error(`Baris/rekaman ${source}: NAMA kosong atau ambigu. Tidak ada baris yang dilewati.`);
-    const name = normalizeLines(values[names[0]]);
+    const name = normalizeLines(values[options.nameColumn] ?? '');
+    if (!name) throw new Error(`Baris/rekaman ${source}: ${options.nameColumn} kosong. Isi nama di berkas sumber atau pilih kolom nama lain.`);
     const event = normalizeLines(values.BATCH_LABEL?.trim() || options.event);
     const footer = normalizeLines(values.LOKASI_TANGGAL?.trim() || options.footer);
     for (const value of [name, event, footer]) {
@@ -146,11 +162,12 @@ export function parseDelimited(text: string, delimiter?: string): string[][] {
   return rows;
 }
 
-export function parsePdfText(text: string, headerRow = 0): RecordRow[] {
+export function parsePdfText(text: string, headerRow = 0): Roster {
   const lines = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
   if (!lines.length) throw new Error('PDF tidak memiliki lapisan teks. PDF hasil pindai / OCR tidak didukung di browser.');
-  if (headerRow === 0 && lines.some(line => line.includes('\t'))) return tableRecords(lines.map(line => line.split('\t')), 0);
-  if (headerRow !== 0 && lines[headerRow - 1]?.includes('\t')) return tableRecords(lines.map(line => line.split('\t')), headerRow);
+  if (headerRow === 0 ? lines.some(line => line.includes('\t')) : lines[headerRow - 1]?.includes('\t')) {
+    return { table: lines.map(line => line.split('\t')) };
+  }
   if (headerRow !== 0 && headerRow !== 1) throw new Error('PDF kolom:nilai memakai baris judul 1. Pilihan baris judul hanya untuk PDF tabel.');
   const records: RecordRow[] = [];
   let values: Record<string, string> = Object.create(null), start = 1;
@@ -168,7 +185,7 @@ export function parsePdfText(text: string, headerRow = 0): RecordRow[] {
     values[key] = match[2].trim();
   }
   flush();
-  return records;
+  return { records };
 }
 
 export const FIELDS = [

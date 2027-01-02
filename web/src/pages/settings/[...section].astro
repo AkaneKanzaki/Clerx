@@ -4,12 +4,9 @@ import AppLayout from '../../layouts/AppLayout.astro';
 import BackupSettings from '../../components/admin/AccountSettings.astro';
 if (Astro.params.section && Astro.params.section !== 'cadangan') return new Response(null, { status: 404 });
 ---
-<AppLayout title="Pengaturan" activeNav="settings">
-  <div class="settings-page">
+<AppLayout title="Cadangan lokal · Pengaturan" activeNav="settings">
+  <header class="page-head">
     <h1 class="page-title">Pengaturan</h1>
-    <BackupSettings />
-  </div>
+  </header>
+  <BackupSettings />
 </AppLayout>
-<style>
-  .settings-page { display: grid; gap: 1.25rem; }
-</style>

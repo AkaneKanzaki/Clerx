@@ -24,6 +24,7 @@
   let chartEl = $state<HTMLDivElement | null>(null);
   let loading = $state(true);
   let rows = $state<QueryRow[]>([]);
+  let activePointIndex = $state(0);
   let error = $state('');
 
   let chart: echarts.ECharts | null = null;
@@ -41,6 +42,25 @@
     return { fn: 'count' as const, as: 'rows' };
   }
 
+  const activePointLabel = $derived(rows.length
+    ? `${new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${rows[activePointIndex]?.period.slice(0, 10)}T00:00:00Z`))}, ${getActiveMeasure().col ?? 'Jumlah baris'}, ${axisNumber.format(Number(rows[activePointIndex]?.[getActiveMeasure().as] ?? rows[activePointIndex]?.rows ?? 0))}.`
+    : '');
+
+  function handleChartKeydown(event: KeyboardEvent) {
+    if (loading || error || rows.length === 0) return;
+    if (event.key === 'ArrowRight') activePointIndex = (activePointIndex + 1) % rows.length;
+    else if (event.key === 'ArrowLeft') activePointIndex = (activePointIndex - 1 + rows.length) % rows.length;
+    else if (event.key === 'Home') activePointIndex = 0;
+    else if (event.key === 'End') activePointIndex = rows.length - 1;
+    else if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      if (rows[activePointIndex] && onDrillDetail) onDrillDetail(rows[activePointIndex].period);
+      return;
+    } else return;
+    event.preventDefault();
+    chart?.dispatchAction({ type: 'showTip', seriesIndex: 0, dataIndex: activePointIndex });
+  }
+
   function applyChart(data: QueryRow[], anomalies: Set<string>) {
     if (!chart) return;
     const measure = getActiveMeasure();
@@ -51,11 +71,12 @@
       return;
     }
 
-    const fgColor = '#182c25';
-    const mutedColor = '#51665c';
-    const accentColor = '#14685e';
-    const errorColor = '#9d3530';
+    const fgColor = '#082f56';
+    const mutedColor = '#2e698d';
+    const accentColor = '#006cb8';
+    const errorColor = '#bb2441';
 
+    activePointIndex = Math.min(activePointIndex, Math.max(0, data.length - 1));
     const periods = data.map((r) => r.period);
     const values = data.map((r) => {
       const v = r[measureKey] ?? r['rows'] ?? Object.values(r).find((x) => typeof x === 'number');
@@ -73,55 +94,67 @@
       }));
 
     chart.setOption({
+      animation: !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+      animationDuration: 220,
+      animationDurationUpdate: 180,
       tooltip: {
         trigger: 'axis',
         renderMode: 'richText',
-        backgroundColor: '#12352e',
-        borderColor: '#12352e',
-        textStyle: { color: '#ffffff', fontSize: 12 },
-        formatter(params: Array<{ name: string; value: number | null; dataIndex: number }>) {
-          const p = params[0];
-          if (!p) return '';
-          const prev = data[p.dataIndex - 1];
-          let txt = `${p.name}\n${measure.col ?? 'Jumlah baris'}: ${p.value ?? '–'}`;
-          if (prev) {
-            const prevVal = prev[measure.as] as number | null;
-            if (prevVal != null && p.value != null) {
-              const diff = p.value - prevVal;
-              const sign = diff > 0 ? '+' : '';
-              txt += `\nvs sebelumnya: ${sign}${diff.toFixed(1)}`;
-            }
-          }
-          return txt;
+        backgroundColor: '#f1f8ff',
+        borderColor: '#006cb8',
+        textStyle: { color: '#082f56', fontSize: 12 },
+    formatter(params: Array<{ name: string; value: number | null; dataIndex: number }>) {
+      const p = params[0];
+      if (!p) return '';
+      const value = p.value == null ? '–' : axisNumber.format(p.value);
+      const prev = data[p.dataIndex - 1];
+      let txt = `${p.name}\n${measure.col ?? 'Jumlah baris'}: ${value}`;
+      if (prev) {
+        const prevValue = Number(prev[measure.as] ?? prev.rows ?? 0);
+        if (Number.isFinite(prevValue) && p.value != null) {
+          const diff = p.value - prevValue;
+          const sign = diff > 0 ? '+' : '';
+          txt += `\nvs sebelumnya: ${sign}${diff.toFixed(1)}`;
+        }
+      }
+      return txt;
         },
       },
-      grid: { left: '2%', right: '4%', top: 12, bottom: 46, containLabel: true },
-      dataZoom: [
-        { type: 'slider', bottom: 0, height: 20 },
-        { type: 'inside' },
-      ],
+      grid: { left: '3%', right: '4%', top: 16, bottom: data.length > 1 ? 46 : 26, containLabel: true },
+      dataZoom: data.length > 14 ? [
+          { type: 'slider', bottom: 0, height: 20, showDetail: false, brushSelect: false, minSpan: 2 },
+          { type: 'inside', disabled: true },
+      ] : [],
       xAxis: {
         type: 'category',
         data: periods,
         axisLabel: {
           color: mutedColor,
-          rotate: periods.length > 30 ? 30 : 0,
+          hideOverlap: true,
           formatter(val: string) {
-            return val.slice(5); // show MM-DD
+            const date = new Date(`${val.slice(0, 10)}T00:00:00Z`);
+            return Number.isNaN(date.getTime()) ? val : new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(date);
           },
         },
-        axisLine: { lineStyle: { color: '#e2e8f0' } },
+        axisLine: { lineStyle: { color: 'transparent' } },
       },
       yAxis: {
         type: 'value',
+        min: 0,
+        minInterval: 1,
+        axisLine: { lineStyle: { color: 'transparent' } },
+        axisTick: { show: false },
         axisLabel: { color: mutedColor, formatter: (value: number) => axisNumber.format(value) },
-        splitLine: { lineStyle: { color: '#e2e8f0', type: 'dashed' } },
+        splitLine: { lineStyle: { color: '#e4f4ff' } },
       },
       series: [
         {
           name: measure.as,
           type: 'line',
           data: values,
+          showSymbol: values.length === 1,
+          symbolSize: 6,
+          connectNulls: false,
           lineStyle: { color: accentColor, width: 2 },
           itemStyle: { color: accentColor },
           markPoint: markData.length > 0 ? { data: markData } : undefined,
@@ -152,7 +185,7 @@
         apiFetch<InsightsPayload>(
           `/api/datasets/${dataset.id}/insights?from=${urlState.from}&to=${urlState.to}&measure=${encodeURIComponent(measureParam)}`,
           { signal: ac.signal }
-        ).catch(() => ({})),
+        ).catch(() => undefined),
       ]);
 
       if (ac.signal.aborted) return;
@@ -215,11 +248,22 @@
       <span>Pilih rentang tanggal lain untuk melihat tren.</span>
     </div>
   {/if}
-  <div class="chart-wrap" class:hidden={loading || Boolean(error) || rows.length === 0} role="img" aria-label="Grafik garis tren harian" bind:this={chartEl}></div>
+  <div
+    class="chart-wrap" class:hidden={loading || Boolean(error) || rows.length === 0}
+    role="slider" aria-roledescription="grafik garis interaktif"
+    aria-label="Grafik tren harian. Gunakan panah kiri dan kanan untuk periode, Home atau End untuk melompat, dan Enter untuk melihat rincian tanggal."
+    aria-valuemin={1} aria-valuemax={rows.length || 1} aria-valuenow={activePointIndex + 1} aria-valuetext={activePointLabel}
+    tabindex="0" onkeydown={handleChartKeydown} onfocus={() => { if (!loading && !error && rows.length) chart?.dispatchAction({ type: 'showTip', seriesIndex: 0, dataIndex: activePointIndex }); }}
+    bind:this={chartEl}
+  ></div>
+  <span class="chart-announcement" aria-live="polite" aria-atomic="true">{activePointLabel}</span>
 </div>
 
 <style>
-  .chart-wrap { width: 100%; height: 300px; }
+  .chart-wrap { width: 100%; height: 300px; min-width: 0; }
   .chart-wrap.hidden { display: none; }
+  .chart-wrap:focus-visible { outline: 2px solid var(--primary, #006cb8); outline-offset: -2px; border-radius: var(--radius-sm, 7px); }
+  .chart-announcement { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; clip-path: inset(50%); }
+  @media (max-width: 480px) { .chart-wrap { height: 260px; } }
   .chart-status { display: grid; align-content: center; justify-items: center; gap: 0.35rem; min-height: 300px; padding: 1rem; background: var(--bg-subtle); border-radius: var(--radius-sm); color: var(--text-secondary); text-align: center; }
 </style>

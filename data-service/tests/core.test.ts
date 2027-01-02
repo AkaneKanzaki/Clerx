@@ -78,6 +78,60 @@ test('rows return full data and paginate with a stable cursor', async () => {
   assert.equal(second.nextCursor, null);
 });
 
+test('global overview reconciles all rows, date coverage and statuses', async () => {
+  await service.store.write(async (db) => {
+    await db.run(`INSERT INTO datasets(id,name,date_column,row_count,version) VALUES('ds_overview','Overview','Tanggal',6,0)`);
+    for (const [ordinal,name,type,role] of [[0,'Tanggal','DATE','date'],[1,'Status Honor','VARCHAR','dimension'],[2,'Status Uang Saku','VARCHAR','dimension'],[3,'Catatan','VARCHAR','dimension']] as const) {
+      await db.run(`INSERT INTO dataset_columns(dataset_id,name,ordinal,type,role,required) VALUES('ds_overview',?,?,?,?,false)`, [name,ordinal,type,role]);
+    }
+    await db.run(`CREATE TABLE ${quote('ds_overview')} (_rid BIGINT PRIMARY KEY,_deleted BOOLEAN DEFAULT false,_version BIGINT DEFAULT 1,_updated_at TIMESTAMP DEFAULT current_timestamp,"Tanggal" DATE,"Status Honor" VARCHAR,"Status Uang Saku" VARCHAR,"Catatan" VARCHAR)`);
+    for (const row of [
+      [1,false,'2026-03-01','  BeLuM diisi  ','sudah terisi','Belum'],
+      [2,false,'2026-03-05',' SuDAh ','belum terisi','belum diisi'],
+      [3,false,null,'Belum','Belum',null],
+      [4,true,'2026-03-08','Terisi','Terisi',null],
+      [5,false,'2026-03-02','BELUM','Terisi','Terisi'],
+      [6,false,'2026-03-03','sudah diisi','belum dikirim','sudah'],
+      [7,false,'2026-03-04',null,'',null],
+    ]) await db.run(`INSERT INTO ${quote('ds_overview')}(_rid,_deleted,"Tanggal","Status Honor","Status Uang Saku","Catatan") VALUES(?,?,?,?,?,?)`, row);
+  });
+  const response = await api('/api/datasets/ds_overview/overview');
+  assert.equal(response.status, 200);
+  const result = await json<{ rowCount: number; datedRowCount: number; undatedCount: number; minDate: string | null; maxDate: string | null; updatedAt: string | null; statuses: Array<{ column: string; belum: number; terisi: number }> }>(response);
+  assert.equal(result.rowCount, 6);
+  assert.equal(result.datedRowCount, 5);
+  assert.equal(result.undatedCount, 1);
+  assert.equal(result.minDate, '2026-03-01');
+  assert.equal(result.maxDate, '2026-03-05');
+  assert.ok(result.updatedAt);
+  assert.deepEqual(result.statuses, [
+    { column: 'Status Honor', belum: 2, terisi: 2 },
+    { column: 'Status Uang Saku', belum: 1, terisi: 2 },
+  ]);
+  for (const [col, value, ids] of [
+    ['Status Honor', 'Belum', [1, 5]],
+    ['Status Honor', 'Terisi', [2, 6]],
+    ['Status Uang Saku', 'Belum', [2]],
+    ['Status Uang Saku', 'Terisi', [1, 5]],
+    ['Status Honor', 'sudah diisi', [6]],
+    ['Catatan', 'Belum', [1]],
+    ['Catatan', 'Terisi', [5]],
+  ] as const) {
+    const filters = encodeURIComponent(JSON.stringify([{ col, op: 'eq', value }, { col: 'Tanggal', op: 'isNotNull' }]));
+    const rows = await json<{ total: number; rows: Array<{ _rid: number }> }>(await api(`/api/datasets/ds_overview/rows?filters=${filters}`));
+    assert.equal(rows.total, ids.length, `${col} = ${value}`);
+    assert.deepEqual(rows.rows.map((row) => row._rid), ids, `${col} = ${value}`);
+  }
+  const filtered = await api('/api/datasets/ds_overview/query', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      dataset: 'ds_overview', grain: 'month', range: { from: result.minDate, to: result.maxDate },
+      measures: [{ fn: 'count', as: 'rows' }], filters: [{ col: 'Status Honor', op: 'eq', value: 'Belum' }],
+    }),
+  });
+  assert.deepEqual(await json(filtered), [{ period: '2026-03-01', rows: 2 }]);
+});
+
 test('aggregate applies filters and inclusive range', async () => {
   const spec = { dataset: 'ds_training', grain: 'month', range: { from: '2026-01-01', to: '2026-02-01' }, measures: [{ fn: 'count', as: 'rows' }, { fn: 'sum', col: 'Amount', as: 'total' }], groupBy: ['Status Honor'], filters: [], limit: 5000 };
   const res = await api('/api/datasets/ds_training/query', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(spec) });

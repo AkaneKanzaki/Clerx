@@ -15,10 +15,12 @@ const queryFilterSchema = z.discriminatedUnion('op', [
   z.object({ col: identifierSchema, op: z.enum(['isNull', 'isNotNull']) }),
 ]);
 
+const queryRangeSchema = z.object({ from: z.iso.date(), to: z.iso.date() }).refine(({ from, to }) => from <= to, 'Tanggal awal harus sebelum atau sama dengan tanggal akhir');
+
 export const querySpecSchema = z.object({
   dataset: datasetIdSchema,
   grain: z.enum(['day', 'month']),
-  range: z.object({ from: z.iso.date(), to: z.iso.date() }).refine(({ from, to }) => from <= to, 'Tanggal awal harus sebelum atau sama dengan tanggal akhir'),
+  range: queryRangeSchema,
   measures: z.array(z.object({
     fn: z.enum(['sum', 'count', 'avg', 'min', 'max']),
     col: identifierSchema.optional(),
@@ -151,13 +153,17 @@ export const datasetVersionSchema = z.object({
 });
 export type DatasetVersion = z.infer<typeof datasetVersionSchema>;
 
+export const exportQuerySpecSchema = querySpecSchema.extend({ range: queryRangeSchema.optional() });
+export type ExportQuerySpec = z.infer<typeof exportQuerySpecSchema>;
+
 export const exportRequestSchema = z.object({
   format: z.enum(['csv', 'xlsx']),
   scope: z.enum(['filtered', 'summary', 'pivot']).default('filtered'),
-  query: querySpecSchema.optional(),
+  query: exportQuerySpecSchema.optional(),
   delimiter: z.enum([',', ';']).default(';'),
   bom: z.boolean().default(true),
-}).refine((value) => value.scope === 'summary' || value.query !== undefined, 'Query wajib untuk ekspor data');
+}).refine((value) => value.scope === 'summary' || value.query !== undefined, 'Query wajib untuk ekspor data')
+  .refine((value) => value.scope === 'filtered' || value.query?.range !== undefined, 'Rentang tanggal wajib untuk ekspor ringkasan');
 export type ExportRequest = z.infer<typeof exportRequestSchema>;
 
 export const dryRunSchema = z.object({
