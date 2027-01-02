@@ -1,7 +1,6 @@
 <script lang="ts">
   import * as echarts from '../../lib/dashboardCharts';
-  import { mount, onMount, tick, unmount } from 'svelte';
-  import DashboardToolbar from './DashboardToolbar.svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import type { AnalysisMetricConfig, DatasetSummary, DatasetVersion, JobStatus } from '@sistem-informasi/shared';
   import type { DashboardUrlState } from '../../lib/state/urlState.js';
   import {
@@ -18,11 +17,21 @@
   import ChartMonthly from './ChartMonthly.svelte';
   import DetailTable from './DetailTable.svelte';
   import UploadDropzone from '../upload/UploadDropzone.svelte';
+  import ImportReceipt from '../../lib/imports/ImportReceipt.svelte';
+
+  interface DatasetOverview {
+    rowCount: number;
+    undatedCount: number;
+    updatedAt: string | null;
+    statuses: Array<{ column: string; belum: number; terisi: number }>;
+    minDate?: string | null;
+    maxDate?: string | null;
+  }
 
   // ----- Props ----------------------------------------------------------------
-  const { dataset, title, canEdit, isAdmin, initialSearch }: { dataset: DatasetSummary; title: string; canEdit: boolean; isAdmin: boolean; initialSearch: string } = $props();
+  let { dataset, title, canEdit, isAdmin, initialSearch }: { dataset: DatasetSummary; title: string; canEdit: boolean; isAdmin: boolean; initialSearch: string } = $props();
 
-  let columnManager: HTMLDialogElement;
+  let columnManager = $state<HTMLDialogElement>();
   let columnAction = $state<'add' | 'rename' | 'remove'>('add');
   const columnActions = [
     { id: 'add', label: 'Tambah kolom' },
@@ -33,7 +42,7 @@
   let columnName = $state('');
   let columnBusy = $state(false);
   let columnError = $state('');
-  let columnDialog: HTMLDialogElement;
+  let columnDialog = $state<HTMLDialogElement>();
 
   async function saveColumn(event: SubmitEvent, confirmed = false) {
     event.preventDefault();
@@ -41,7 +50,7 @@
     if (columnAction === 'remove' && !confirmed) {
       if (!columnTarget) return;
       columnError = '';
-      columnDialog.showModal();
+      columnDialog?.showModal();
       return;
     }
     columnError = '';
@@ -62,27 +71,30 @@
   }
 
   // ----- URL State ------------------------------------------------------------
-  const initialParams = new URLSearchParams(initialSearch);
+  const initialParams = new URLSearchParams(untrack(() => initialSearch));
   let urlState = $state<DashboardUrlState>({ ...readDashboardUrl(initialParams), measures: [] });
   let allowInitialStatusFallback = $state(true);
 
   $effect(() => {
     return onUrlPop((params) => {
       urlState = { ...readDashboardUrl(params), measures: [] };
+      useDateRange = params.get('dateFilter') === '1';
     });
   });
   let analysisMetrics = $state<string[]>([]);
   let availableDimensions = $state<string[]>([]);
   let metricConfigLoading = $state(true);
-  const diagnosisViews = [
+  const paymentStates = [
     { id: 'Belum', label: 'Belum terisi' },
     { id: 'Terisi', label: 'Sudah terisi' },
-    { id: 'running', label: 'Jadwal pelatihan' },
   ] as const;
+  const diagnosisViews = [...paymentStates, { id: 'running', label: 'Jadwal pelatihan' }] as const;
   let diagnosisView = $state<(typeof diagnosisViews)[number]['id']>('Belum');
   const statusColumns = $derived(analysisMetrics.filter(name =>
     (name === 'Status Honor' || name === 'Status Uang Saku') && availableDimensions.includes(name)));
-  const statusChartState = $derived({ ...urlState, grain: trendGrain, from: '0001-01-01', to: '9999-12-31', filters: [], measures: [], groupBy: [] });
+  let trendGrain = $state<'month' | 'day'>(initialParams.get('grain') === 'day' ? 'day' : 'month');
+  let overview = $state<DatasetOverview | null>(null);
+  const statusChartState = $derived({ ...urlState, grain: trendGrain, from: overview?.minDate ?? '1900-01-01', to: overview?.maxDate ?? new Date().toISOString().slice(0, 10), filters: [], measures: [], groupBy: [] });
   const trainingCode = 'Kode Pelatihan';
   const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta' }).format(new Date());
   let scheduleMonth = $state(today.slice(0, 7));
@@ -114,9 +126,9 @@
     if (!scheduleChartEl) return;
     const chart = echarts.init(scheduleChartEl);
     const gridTop = 12;
-    const scheduleColors = { normal: '#1f5a49', selected: '#d99a1c' };
+    const scheduleColors = { normal: '#138ed6', selected: '#082f56' };
     const renderer = chart.getZr();
-    const shadow = new echarts.graphic.Rect({ silent: true, invisible: true, style: { fill: 'rgba(24, 44, 37, 0.13)' } });
+    const shadow = new echarts.graphic.Rect({ silent: true, invisible: true, style: { fill: 'rgba(0, 108, 184, 0.1)' } });
     renderer.add(shadow);
     let hoveredIndex: number | undefined;
     const clearShadow = () => {
@@ -134,14 +146,14 @@
       clearShadow();
       chart.setOption({
         animation: false,
-        tooltip: { trigger: 'item', triggerOn: 'none', confine: true, renderMode: 'richText', backgroundColor: '#0c241f', borderColor: '#0c241f', textStyle: { color: '#fff', fontSize: 12 } },
+        tooltip: { trigger: 'item', triggerOn: 'none', confine: true, renderMode: 'richText', backgroundColor: '#082f56', borderColor: '#082f56', textStyle: { color: '#fff', fontSize: 12 } },
         grid: { left: '2%', right: '2%', bottom: '2%', top: gridTop, containLabel: true },
-        xAxis: { type: 'category', data: bars.map(bar => scheduleDateFormat.format(new Date(`${bar.date}T00:00:00Z`))), axisLabel: { color: '#51665c', fontSize: 11, rotate: bars.length > 10 ? 30 : 0 }, axisLine: { lineStyle: { color: '#e0dac6' } }, axisTick: { show: false } },
-        yAxis: { type: 'value', minInterval: 1, axisLabel: { color: '#51665c', fontSize: 11 }, splitLine: { lineStyle: { color: '#e0dac6', type: 'dashed' } } },
+        xAxis: { type: 'category', data: bars.map(bar => scheduleDateFormat.format(new Date(`${bar.date}T00:00:00Z`))), axisLabel: { color: '#47667f', fontSize: 12, rotate: bars.length > 10 ? 30 : 0 }, axisLine: { lineStyle: { color: '#d3e6f5' } }, axisTick: { show: false } },
+        yAxis: { type: 'value', minInterval: 1, axisLabel: { color: '#47667f', fontSize: 12 }, splitLine: { lineStyle: { color: '#d3e6f5', type: 'dashed' } } },
         series: [{
           name: 'Kode pelatihan unik', type: 'bar', barMaxWidth: 48,
           emphasis: { disabled: true },
-          data: bars.map(bar => ({ value: bar.trainings.length, itemStyle: { color: bar.date === selected ? scheduleColors.selected : scheduleColors.normal, borderRadius: [2, 2, 0, 0] } })),
+          data: bars.map(bar => ({ value: bar.trainings.length, itemStyle: { color: bar.date === selected ? scheduleColors.selected : scheduleColors.normal, borderRadius: [5, 5, 0, 0] } })),
         }],
       });
     });
@@ -167,31 +179,44 @@
     });
     chart.on('click', 'series', ({ dataIndex }) => {
       const bar = scheduleBars[dataIndex];
-      if (!bar) return;
-      const { date } = bar;
-      selectedScheduleDate = selectedScheduleDate === date ? '' : date;
-      if (selectedScheduleDate) void scrollToDetails();
+      if (bar) selectScheduleDate(selectedScheduleDate === bar.date ? '' : bar.date);
     });
     return () => {
       observer.disconnect();
       chart.dispose();
     };
   });
+
+  function selectScheduleDate(date: string) {
+    selectedScheduleDate = date;
+    if (date) void scrollToDetails();
+  }
+
+  function changeGrain(grain: 'month' | 'day') {
+    if (grain === trendGrain) return;
+    statusSelection = undefined;
+    trendGrain = grain;
+    urlState = { ...urlState, grain };
+    const url = new URL(location.href);
+    url.searchParams.set('grain', grain);
+    history.replaceState(history.state, '', url);
+  }
+
   let runningLoading = $state(false);
   let runningError = $state('');
   let statusSelection = $state.raw<{ period: string; column: string; status: 'Belum' | 'Terisi'; state: DashboardUrlState }>();
   let statusRows = $state<Record<string, unknown>[]>([]);
   let statusLoading = $state(false);
   let statusError = $state('');
-  const activeStatusSelection = $derived(statusSelection?.state === statusChartState && statusSelection.status === diagnosisView ? statusSelection : undefined);
+  const activeStatusSelection = $derived(statusSelection && statusSelection.status === diagnosisView ? statusSelection : undefined);
 
   function selectStatusBar(period: string, column: string) {
     if (diagnosisView === 'running') return;
     statusSelection = activeStatusSelection?.period === period && activeStatusSelection.column === column
-      ? undefined : { period, column, status: diagnosisView, state: statusChartState };
+      ? undefined : { period, column, status: diagnosisView, state: { ...statusChartState } };
   }
 
-  let detailPanel: HTMLElement | undefined;
+  let detailPanel = $state<HTMLElement>();
   async function scrollToDetails(signal?: AbortSignal) {
     await tick();
     if (!signal?.aborted) detailPanel?.scrollIntoView({ block: 'start' });
@@ -316,10 +341,10 @@
   });
 
 
-  // UI view options for PowerBI dashboard
-  let trendGrain = $state<'month' | 'day'>('month');
   let showImportModal = $state(false);
-  let showHistoryModal = $state(false);
+  let importDialog = $state<HTMLDialogElement>();
+  let historyDialog: HTMLDialogElement;
+  let tableTitle = $state<HTMLHeadingElement>();
   let showDataPreview = $state(initialParams.get('table') === 'open');
   $effect(() => {
     const params = new URLSearchParams(location.search);
@@ -330,7 +355,100 @@
     history.replaceState({}, '', `${location.pathname}${query ? `?${query}` : ''}`);
   });
 
+  let overviewLoading = $state(true);
+  let overviewError = $state('');
+  let importConfirming = $state(false);
+  const visibleCols = $derived(dataset.columns
+    .filter(column => column.role !== 'ignore' && column.name.trim().toLowerCase() !== 'bulan')
+    .map(column => column.name));
+  let tableSearchColumn = $state('');
+  let tableSearchValue = $state('');
+  let globalStatus = $state<'Belum' | 'Terisi' | ''>('');
+  let useDateRange = $state(initialParams.get('dateFilter') === '1');
+  let globalStatusColumn = $state('');
+  const summaryStatusColumns = $derived(overview?.statuses.map(status => status.column) ?? statusColumns);
+  let rangeStart = $derived(useDateRange ? urlState.from : overview?.minDate ?? urlState.from);
+  let rangeEnd = $derived(useDateRange ? urlState.to : overview?.maxDate ?? urlState.to);
+  const statusOptions = $derived(summaryStatusColumns.flatMap(column =>
+    (['Belum', 'Terisi'] as const).map(value => ({ column, value }))));
+  const tableFilters = $derived.by(() => {
+    const filters = [...urlState.filters];
+    if (dataset.dateColumn && useDateRange) {
+      filters.push({ col: dataset.dateColumn, op: 'gte', value: urlState.from }, { col: dataset.dateColumn, op: 'lte', value: urlState.to });
+    }
+    if (globalStatus && summaryStatusColumns.includes(globalStatusColumn)) {
+      if (dataset.dateColumn && !useDateRange) filters.push({ col: dataset.dateColumn, op: 'isNotNull' });
+      filters.push({ col: globalStatusColumn, op: 'eq', value: globalStatus });
+    }
+    if (tableSearchColumn && tableSearchValue.trim()) filters.push({ col: tableSearchColumn, op: 'contains', value: tableSearchValue.trim() });
+    return filters;
+  });
+  const activeFilterLabels = $derived([
+    ...(dataset.dateColumn && useDateRange ? [{ key: 'date-range', label: `Tanggal: ${urlState.from} – ${urlState.to}`, filter: undefined }] : []),
+    ...urlState.filters.map(filter => ({ key: JSON.stringify(filter), label: `${filter.col}: ${String('value' in filter ? filter.value : 'vals' in filter ? filter.vals.join(', ') : 'values' in filter ? filter.values.join(' – ') : filter.op)}`, filter })),
+    ...(globalStatus ? [{ key: `status:${globalStatusColumn}`, label: `${globalStatusColumn}: ${globalStatus}`, filter: undefined }] : []),
+    ...(tableSearchColumn && tableSearchValue.trim() ? [{ key: 'search', label: `${tableSearchColumn}: “${tableSearchValue.trim()}”`, filter: undefined }] : []),
+  ]);
+  const lastUpdatedLabel = $derived(overview?.updatedAt
+    ? new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(overview.updatedAt))
+    : 'Belum tersedia');
+
+  async function loadOverview() {
+    overviewLoading = true;
+    overviewError = '';
+    try {
+      overview = await apiFetch<DatasetOverview>(`/api/datasets/${encodeURIComponent(dataset.id)}/overview`);
+    } catch (error) {
+      overviewError = fmtError(error);
+    } finally {
+      overviewLoading = false;
+    }
+  }
+
+  function saveRange(event: SubmitEvent) {
+    event.preventDefault();
+    const url = new URL(location.href);
+    url.searchParams.set('from', rangeStart);
+    url.searchParams.set('to', rangeEnd);
+    url.searchParams.set('dateFilter', '1');
+    history.replaceState(history.state, '', url);
+    urlState = { ...urlState, from: rangeStart, to: rangeEnd };
+    useDateRange = true;
+  }
+
+  function clearRange(url: URL) {
+    for (const key of ['dateFilter', 'from', 'to']) url.searchParams.delete(key);
+    useDateRange = false;
+    rangeStart = overview?.minDate ?? urlState.from;
+    rangeEnd = overview?.maxDate ?? urlState.to;
+  }
+
+  function clearTableFilters() {
+    const url = new URL(location.href);
+    clearRange(url);
+    url.searchParams.delete('filters');
+    history.replaceState(history.state, '', url);
+    urlState = { ...urlState, filters: [] };
+    globalStatus = '';
+    tableSearchColumn = '';
+    tableSearchValue = '';
+  }
+
+  function removeFilter(key: string) {
+    if (key === 'search') { tableSearchValue = ''; return; }
+    if (key.startsWith('status:')) { globalStatus = ''; return; }
+    const url = new URL(location.href);
+    if (key === 'date-range') clearRange(url);
+    else {
+      const filters = urlState.filters.filter(item => JSON.stringify(item) !== key);
+      urlState = { ...urlState, filters };
+      if (filters.length) url.searchParams.set('filters', JSON.stringify(filters));
+      else url.searchParams.delete('filters');
+    }
+    history.replaceState(history.state, '', url);
+  }
   const metricNumber = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 });
+  $effect(() => { void dataset.id; void loadOverview(); });
   const drillActive = $derived(Boolean(activeStatusSelection || (diagnosisView === 'running' && selectedTraining)));
   const detailTitle = $derived(activeStatusSelection
     ? `${activeStatusSelection.column} · ${diagnosisView === 'Terisi' ? 'Sudah' : 'Belum'} · ${activeStatusSelection.period.slice(0, trendGrain === 'month' ? 7 : 10)}`
@@ -370,10 +488,10 @@
       let job = await apiFetch<JobStatus>(`/api/datasets/${dataset.id}/exports`, {
         method: 'POST',
         signal: controller.signal,
-        body: {
-          format: 'csv',
-          scope: 'filtered',
-          query: spec,
+    body: {
+      format: 'csv',
+      scope: 'filtered',
+      query: { ...spec, range: useDateRange ? spec.range : undefined, filters: tableFilters },
           delimiter: ',',
           bom: true,
         },
@@ -423,7 +541,7 @@
   }
 
   async function loadVersions() {
-    showHistoryModal = true;
+    historyDialog.showModal();
     versionsLoading = true;
     versionsError = '';
     rollbackError = '';
@@ -465,10 +583,36 @@
     dataMenu.open = false;
     dataMenu.querySelector('summary')?.focus();
   }
+  async function setTableOpen(open: boolean) {
+    showDataPreview = open;
+    const url = new URL(location.href);
+    if (open) url.searchParams.set('table', 'open');
+    else url.searchParams.delete('table');
+    history.replaceState(history.state, '', url);
+    await tick();
+    if (open) {
+      tableTitle?.focus({ preventScroll: true });
+      tableTitle?.scrollIntoView({ block: 'start' });
+    } else dataMenu.querySelector('summary')?.focus();
+  }
+  function inspectStatus(column: string, value: 'Belum' | 'Terisi') {
+    globalStatus = globalStatus === value && globalStatusColumn === column ? '' : value;
+    globalStatusColumn = column;
+    void setTableOpen(true);
+  }
+  function openImport() {
+    showImportModal = true;
+  }
+  function closeImport() {
+    if (!importDialog?.open || importConfirming) return;
+    importDialog.close();
+  }
+  $effect(() => {
+    if (!showImportModal || !importDialog || importDialog.open) return;
+    importDialog.showModal();
+    importDialog.querySelector<HTMLElement>('.dropzone button, .dropzone input, button, input, select, textarea, [href], [tabindex]:not([tabindex="-1"])')?.focus();
+  });
   onMount(() => {
-    const target = document.getElementById('dashboard-toolbar');
-    if (!target) return;
-    const toolbar = mount(DashboardToolbar, { target, props: { actions } });
     const events = new AbortController();
     document.addEventListener('click', event => {
       if (dataMenu.open && event.target instanceof Node && !dataMenu.contains(event.target)) dataMenu.open = false;
@@ -476,63 +620,132 @@
     document.addEventListener('keydown', event => {
       if (event.key === 'Escape' && dataMenu.open) closeMenu();
     }, { signal: events.signal });
-    return () => { events.abort(); void unmount(toolbar); };
+    return () => events.abort();
   });
 </script>
 
-{#snippet closeIcon()}
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18" /></svg>
+{#snippet icon(name: 'upload' | 'download' | 'table' | 'columns' | 'clock' | 'history' | 'arrow' | 'close' | 'chevron' | 'calendar' | 'reset')}
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+    {#if name === 'upload' || name === 'download'}
+      <path d="M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4" />
+      <path d={name === 'upload' ? 'M12 16V3m-5 5 5-5 5 5' : 'M12 3v13m-5-5 5 5 5-5'} />
+    {:else if name === 'table' || name === 'columns'}
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d={name === 'table' ? 'M3 9h18M3 14h18M9 9v11' : 'M9 4v16m6-16v16'} />
+    {:else if name === 'calendar'}
+      <rect x="3" y="5" width="18" height="16" rx="2" /><path d="M7 3v4m10-4v4M3 10h18m-12 6h6" />
+    {:else if name === 'history' || name === 'clock'}
+      {#if name === 'history'}<path d="M3 4v5h5M3 9a9 9 0 1 1 .5 7" />{:else}<circle cx="12" cy="12" r="9" />{/if}
+      <path d="M12 7v5l3 2" />
+    {:else if name === 'reset'}
+      <path d="M3 4v5h5M3 9a9 9 0 1 1 .5 7" />
+    {:else if name === 'arrow'}
+      <path d="M5 12h14m-6-6 6 6-6 6" />
+    {:else if name === 'chevron'}
+      <path d="m6 9 6 6 6-6" />
+    {:else}
+      <path d="m6 6 12 12M18 6 6 18" />
+    {/if}
+  </svg>
 {/snippet}
 
-{#snippet actions()}
-    <div class="head-actions">
+<div class="dashboard-shell">
+  <ImportReceipt targetDatasetId={dataset.id} targetDatasetName={dataset.name} bind:confirming={importConfirming} />
+  <header class="page-head page-enter">
+    <div class="head-brand">
+      <h1 class="page-title">{title}</h1>
+      <div class="dataset-meta">
+        <span>{@render icon('table')}{dataset.name}</span>
+        {#if overview?.updatedAt}
+          <span>{@render icon('clock')}Diperbarui {lastUpdatedLabel}</span>
+        {/if}
+      </div>
+    </div>
+    <div class="dash-toolbar">
       {#if canEdit}
-        <button type="button" class="nav-action desktop-import" onclick={() => (showImportModal = true)}>Impor data</button>
+        <button type="button" class="ui-button" aria-haspopup="dialog" onclick={openImport}>{@render icon('upload')}Impor data</button>
       {/if}
       <details class="data-menu" bind:this={dataMenu}>
-        <summary class="nav-action">Data <span aria-hidden="true">▾</span></summary>
+        <summary class="ui-button secondary">Data {@render icon('chevron')}</summary>
         <div class="data-options">
-          {#if canEdit}
-            <button class="mobile-import" onclick={() => { closeMenu(); showImportModal = true; }}>Impor data</button>
-          {/if}
-          <button onclick={() => { closeMenu(); showDataPreview = !showDataPreview; }}>Lihat tabel data</button>
-          <button onclick={() => { closeMenu(); loadVersions(); }}>Riwayat data</button>
-          <button disabled={exportLoading} aria-busy={exportLoading} onclick={() => { closeMenu(); handleExport(); }}>{exportLoading ? 'Menyiapkan CSV…' : 'Ekspor CSV'}</button>
+          <button type="button" onclick={() => { closeMenu(); setTableOpen(!showDataPreview); }}>
+            {@render icon('table')}{showDataPreview ? 'Tutup tabel data' : 'Lihat tabel data'}
+          </button>
+          <button type="button" aria-haspopup="dialog" onclick={() => { closeMenu(); loadVersions(); }}>{@render icon('history')}Riwayat data</button>
+          <button type="button" disabled={exportLoading} aria-busy={exportLoading} onclick={() => { closeMenu(); handleExport(); }}>
+            {@render icon('download')}{exportLoading ? 'Menyiapkan CSV…' : 'Ekspor CSV'}
+          </button>
         </div>
       </details>
     </div>
-{/snippet}
-<div class="dashboard-shell">
-  <header class="page-head page-enter">
-    <h1 class="page-title">{title}</h1>
   </header>
+
+  <section class="surface dashboard-overview panel-enter" aria-label="Ringkasan data dan status pembayaran" aria-busy={overviewLoading}>
+    {#if overviewError}
+      <p class="ui-notice error overview-error" role="alert">Ringkasan gagal dimuat. <button class="ui-button secondary" type="button" onclick={loadOverview}>Coba lagi</button></p>
+    {:else}
+      <div class="row-summary">
+        <h2>Total baris</h2>
+        <strong class="total-count">{overviewLoading ? '…' : metricNumber.format(overview?.rowCount ?? 0)}</strong>
+        <p class:undated={Boolean(overview?.undatedCount)}>
+          {@render icon('calendar')}{overviewLoading ? '…' : metricNumber.format(overview?.undatedCount ?? 0)} tanpa tanggal
+        </p>
+      </div>
+      {#each overview?.statuses ?? [] as status (status.column)}
+        {@const total = status.belum + status.terisi}
+        <div class="metric-pair" role="group" aria-label={status.column}>
+          <div class="pair-head">
+            <h2>{status.column}</h2>
+            <span>{metricNumber.format(total)} baris</span>
+          </div>
+          <div class="pair-bar" class:empty={!total} aria-hidden="true">
+            <span style:width={`${total ? status.belum / total * 100 : 0}%`}></span>
+          </div>
+          <div class="pair-actions">
+            {#each paymentStates as { id: value, label } (value)}
+              {@const missing = value === 'Belum'}
+              {@const count = metricNumber.format(missing ? status.belum : status.terisi)}
+              <button type="button" class="pair-btn" class:missing aria-label={`${status.column}, ${label}, ${count} baris`}
+                aria-pressed={globalStatus === value && globalStatusColumn === status.column}
+                onclick={() => inspectStatus(status.column, value)}>
+                <span>{label}</span><strong>{count}</strong>{@render icon('arrow')}
+              </button>
+            {/each}
+          </div>
+        </div>
+      {:else}
+        <p class="status-empty" role="status">{overviewLoading ? 'Memuat ringkasan…' : 'Status pembayaran belum tersedia.'}</p>
+      {/each}
+    {/if}
+  </section>
 
   {#if exportError}
     <p class="ui-notice error" role="alert">{exportError}</p>
   {/if}
-  {#if exportUrl}
+  {#if exportLoading}
+    <p class="ui-notice" role="status">Menyiapkan CSV…</p>
+  {:else if exportUrl}
     <div class="ui-notice export-notice" role="status">
-      <span>CSV siap diunduh.</span>
-      <a href={exportUrl}>Unduh CSV</a>
+      <a href={exportUrl}>{@render icon('download')}Unduh CSV</a>
     </div>
   {/if}
 
   {#if showDataPreview}
     <section class="surface table-preview-surface panel-enter" aria-labelledby="table-preview-title">
       <div class="table-preview-header">
-        <h2 id="table-preview-title" class="panel-heading">Tabel data pelatihan</h2>
+        <h2 id="table-preview-title" tabindex="-1" bind:this={tableTitle} class="panel-heading">Tabel data pelatihan</h2>
         <div class="table-preview-actions">
           {#if isAdmin}
-            <button type="button" class="ui-button secondary" aria-haspopup="dialog" aria-controls="column-manager" onclick={() => columnManager.showModal()}>Kelola kolom tabel</button>
+            <button type="button" class="ui-button secondary" aria-haspopup="dialog" aria-controls="column-manager" onclick={() => columnManager?.showModal()}>{@render icon('columns')}Kelola kolom</button>
           {/if}
-          <button type="button" class="ui-button secondary" onclick={() => (showDataPreview = false)}>Tutup</button>
+          <button type="button" class="ui-icon-button" aria-label="Tutup tabel data" onclick={() => setTableOpen(false)}>{@render icon('close')}</button>
         </div>
       </div>
       {#if isAdmin}
         <dialog id="column-manager" class="surface confirm-dialog column-manager" bind:this={columnManager} aria-labelledby="column-manager-title" oncancel={(event) => { if (columnBusy) event.preventDefault(); }}>
           <header class="modal-header">
-            <h2 id="column-manager-title">Kelola kolom tabel</h2>
-            <button type="button" class="ui-icon-button control-motion" aria-label="Tutup kelola kolom" disabled={columnBusy} onclick={() => columnManager.close()}>{@render closeIcon()}</button>
+            <h2 id="column-manager-title">Kelola kolom</h2>
+            <button type="button" class="ui-icon-button control-motion" aria-label="Tutup kelola kolom" disabled={columnBusy} onclick={() => columnManager?.close()}>{@render icon('close')}</button>
           </header>
           <form id="table-column-form" class="modal-body column-form" onsubmit={saveColumn}>
             <div class="column-actions" role="group" aria-label="Tindakan kolom">
@@ -572,65 +785,117 @@
             <h2 id="delete-column-title">Hapus kolom?</h2>
           </header>
           <form class="modal-body" onsubmit={(event) => saveColumn(event, true)}>
-            <p id="delete-column-description" class="modal-description">Kolom <strong>{columnTarget}</strong> beserta isinya akan dihapus dari tabel aktif. Versi sebelumnya tersedia di Riwayat data.</p>
+            <p id="delete-column-description" class="modal-description"><strong>{columnTarget}</strong> dan isinya akan dihapus dari tabel aktif. Versi sebelumnya tersimpan di Riwayat data.</p>
             {#if columnError}<p class="ui-notice error" role="alert">{columnError}</p>{/if}
             <div class="history-actions">
-              <button type="button" class="ui-button secondary" disabled={columnBusy} onclick={() => { columnError = ''; columnDialog.close(); }}>Batal</button>
+              <button type="button" class="ui-button secondary" disabled={columnBusy} onclick={() => { columnError = ''; columnDialog?.close(); }}>Batal</button>
               <button type="submit" class="ui-button danger-btn" disabled={columnBusy}>{columnBusy ? 'Menghapus…' : 'Hapus kolom'}</button>
             </div>
           </form>
         </dialog>
       {/if}
-      <DetailTable {dataset} {urlState} {canEdit} />
+      <form class="table-controls" aria-label="Filter tabel" onsubmit={saveRange}>
+        <div class="search-controls">
+          <label class="ui-field">Kolom pencarian
+            <select class="ui-input" bind:value={tableSearchColumn}>
+              <option value="">Pilih kolom</option>
+              {#each visibleCols as col (col)}<option value={col}>{col}</option>{/each}
+            </select>
+          </label>
+          <label class="ui-field">Cari nilai
+            <input class="ui-input" bind:value={tableSearchValue} disabled={!tableSearchColumn} type="search" placeholder="Ketik nilai…" onkeydown={(event) => { if (event.key === 'Enter') event.preventDefault(); }} />
+          </label>
+          {#if statusOptions.length}
+            <label class="ui-field status-field">Status pembayaran
+              <select class="ui-input" value={statusOptions.findIndex(option => option.column === globalStatusColumn && option.value === globalStatus)} onchange={(event) => {
+                const option = statusOptions[Number(event.currentTarget.value)];
+                globalStatus = option?.value ?? '';
+                globalStatusColumn = option?.column ?? '';
+              }}>
+                <option value={-1}>Semua status</option>
+                {#each statusOptions as option, index}
+                  <option value={index}>{option.column.replace(/^Status /i, '')} · {option.value === 'Belum' ? 'Belum terisi' : 'Sudah terisi'}</option>
+                {/each}
+              </select>
+            </label>
+          {/if}
+        </div>
+        <div class="range-controls">
+          {#if dataset.dateColumn}
+            <label class="ui-field">Mulai
+              <input class="ui-input" type="date" required bind:value={rangeStart} max={rangeEnd} />
+            </label>
+            <label class="ui-field">Sampai
+              <input class="ui-input" type="date" required bind:value={rangeEnd} min={rangeStart} />
+            </label>
+            <button type="submit" class="ui-button" aria-label="Terapkan rentang tanggal">Terapkan</button>
+          {/if}
+          <button type="button" class="ui-button secondary" onclick={clearTableFilters}>{@render icon('reset')}Atur ulang</button>
+        </div>
+      </form>
+      {#if activeFilterLabels.length}
+        <div class="filter-chips" role="group" aria-label="Filter aktif">
+          {#each activeFilterLabels as item (item.key)}
+            <button type="button" class="filter-chip" aria-label={`Hapus filter ${item.label}`} onclick={() => removeFilter(item.key)}>
+              <span>{item.label}</span>{@render icon('close')}
+            </button>
+          {/each}
+        </div>
+      {/if}
+      <DetailTable {dataset} {visibleCols} filters={tableFilters} {canEdit} onDataChange={loadOverview} />
     </section>
   {/if}
 
   <section class="surface bi-card" aria-labelledby="visual-title" bind:this={diagnosisPanel}>
-    <div class="card-header-bar"><h2 id="visual-title" class="panel-heading">Status dan Jadwal Pelatihan</h2></div>
-    <div class="grain-toggle" role="group" aria-label="Tampilan grafik">
-      {#each diagnosisViews as view (view.id)}
-        <button type="button" class="grain-btn control-motion" aria-pressed={diagnosisView === view.id} onclick={() => {
-          allowInitialStatusFallback = false;
-          if (diagnosisView !== view.id) statusSelection = undefined;
-          diagnosisView = view.id;
-        }}>{view.label}</button>
-      {/each}
+    <h2 id="visual-title" class="panel-heading chart-header">Status dan jadwal</h2>
+    <div class="chart-controls">
+      <div class="grain-toggle chart-views" role="group" aria-label="Tampilan grafik">
+        {#each diagnosisViews as view (view.id)}
+          <button type="button" class="grain-btn control-motion" aria-pressed={diagnosisView === view.id} onclick={() => {
+            allowInitialStatusFallback = false;
+            if (diagnosisView !== view.id) statusSelection = undefined;
+            diagnosisView = view.id;
+          }}>{#if view.id === 'running'}{@render icon('calendar')}{/if}{view.label}</button>
+        {/each}
+      </div>
+      {#if diagnosisView !== 'running' && statusColumns.length && dataset.dateColumn}
+        <div class="grain-toggle periods" role="group" aria-label="Pengelompokan tanggal">
+          <button type="button" class="grain-btn" aria-pressed={trendGrain === 'month'} onclick={() => changeGrain('month')}>Bulanan</button>
+          <button type="button" class="grain-btn" aria-pressed={trendGrain === 'day'} onclick={() => changeGrain('day')}>Harian</button>
+        </div>
+      {/if}
     </div>
     {#if diagnosisView !== 'running'}
-    {#if statusColumns.length && dataset.dateColumn}
-      <div class="grain-toggle" role="group" aria-label="Pengelompokan tanggal">
-        <button type="button" class="grain-btn control-motion" aria-pressed={trendGrain === 'month'} onclick={() => (trendGrain = 'month')}>Bulanan</button>
-        <button type="button" class="grain-btn control-motion" aria-pressed={trendGrain === 'day'} onclick={() => (trendGrain = 'day')}>Harian</button>
-      </div>
-      <div class="chart-box">
-        {#key `${diagnosisView}:${trendGrain}`}
-          <ChartMonthly
-            {dataset}
-            {statusColumns}
-            status={diagnosisView}
-            urlState={statusChartState}
-            onSelectBar={selectStatusBar}
-            autoFallback={allowInitialStatusFallback}
-            onStatusFallback={(nextStatus) => {
-              if (!allowInitialStatusFallback) return;
-              allowInitialStatusFallback = false;
-              statusSelection = undefined;
-              diagnosisView = nextStatus;
-            }}
-            onInitialProbeComplete={() => { allowInitialStatusFallback = false; }}
-          />
-        {/key}
-      </div>
-    {:else if metricConfigLoading}
-      <p class="ui-notice" role="status">Memuat pengaturan grafik…</p>
-    {:else}
-      <p class="ui-notice">Grafik memerlukan kolom tanggal serta kolom Status Honor atau Status Uang Saku.</p>
-    {/if}
+      {#if statusColumns.length && dataset.dateColumn}
+        <div class="chart-box">
+          {#key `${diagnosisView}:${trendGrain}`}
+            <ChartMonthly
+              {dataset}
+              {statusColumns}
+              status={diagnosisView}
+              urlState={statusChartState}
+              onSelectBar={selectStatusBar}
+              autoFallback={allowInitialStatusFallback}
+              onStatusFallback={(nextStatus) => {
+                if (!allowInitialStatusFallback) return;
+                allowInitialStatusFallback = false;
+                statusSelection = undefined;
+                diagnosisView = nextStatus;
+              }}
+              onInitialProbeComplete={() => { allowInitialStatusFallback = false; }}
+            />
+          {/key}
+        </div>
+      {:else if metricConfigLoading}
+        <p class="ui-notice" role="status">Memuat pengaturan grafik…</p>
+      {:else}
+        <p class="ui-notice">Grafik perlu kolom tanggal dan Status Honor atau Status Uang Saku.</p>
+      {/if}
     {:else if metricConfigLoading}
       <p class="ui-notice" role="status">Memuat pengaturan grafik…</p>
     {:else if dataset.dateColumn && availableDimensions.includes(trainingCode)}
       <div class="running-training">
-        <p class="panel-intro">Klik batang untuk melihat jadwal pada tanggal tersebut (WIB).</p>
+        <p class="panel-intro">Pilih tanggal untuk melihat jadwal (WIB).</p>
         <div class="schedule-filters">
           <label class="ui-field">Bulan
             <input class="ui-input" type="month" value={scheduleMonth} onchange={(event) => {
@@ -666,13 +931,21 @@
         {:else if runningError}
           <p class="ui-notice error" role="alert">{runningError}</p>
         {:else if scheduleBars.length}
-          <div class="schedule-chart" role="img" aria-label="Grafik batang jumlah kode pelatihan unik per tanggal" bind:this={scheduleChartEl}></div>
+            <div class="schedule-chart" role="img" aria-label="Grafik batang jumlah kode pelatihan unik per tanggal" bind:this={scheduleChartEl}></div>
+            <label class="ui-field schedule-detail">Rincian jadwal
+              <select class="ui-input" value={selectedScheduleDate} onchange={(event) => selectScheduleDate(event.currentTarget.value)}>
+                <option value="">Pilih tanggal</option>
+                {#each scheduleBars as bar (bar.date)}
+                  <option value={bar.date}>{scheduleDateFormat.format(new Date(`${bar.date}T00:00:00Z`))} · {metricNumber.format(bar.trainings.length)} pelatihan</option>
+                {/each}
+              </select>
+            </label>
         {:else}
-          <p>Tidak ada pelatihan terjadwal pada periode yang dipilih.</p>
+          <p class="ui-notice">Tidak ada jadwal pada periode ini.</p>
         {/if}
       </div>
     {:else}
-      <p class="ui-notice">Jadwal hanya tersedia jika data memiliki kolom tanggal dan Kode Pelatihan.</p>
+      <p class="ui-notice">Jadwal perlu kolom tanggal dan Kode Pelatihan.</p>
     {/if}
   </section>
 
@@ -680,14 +953,14 @@
     <section class="surface bi-card panel-enter" aria-labelledby="training-detail-title" bind:this={detailPanel}>
       <div class="card-header-bar">
         <h2 id="training-detail-title" class="panel-heading">{detailTitle}</h2>
-        <button type="button" class="ui-button secondary" onclick={closeDetails}>Tutup rincian</button>
+        <button type="button" class="ui-icon-button" aria-label="Tutup rincian" onclick={closeDetails}>{@render icon('close')}</button>
       </div>
       {#if activeStatusSelection && statusLoading}
         <p role="status">Memuat rincian…</p>
       {:else if activeStatusSelection && statusError}
         <p class="ui-notice error" role="alert">{statusError}</p>
     {:else if detailRecords.length}
-      <div class="ui-scroll training-summary-table" role="region" aria-label="Rincian pelatihan" tabindex="0">
+      <div class="ui-scroll training-summary-table" role="region" aria-label="Rincian pelatihan">
         <table class="ui-table">
           <thead><tr><th scope="col">Tanggal</th><th scope="col">Kode Pelatihan</th><th scope="col">Nama Program</th><th scope="col">Classkeeper</th></tr></thead>
           <tbody>
@@ -709,40 +982,38 @@
   {/if}
 
   {#if canEdit && showImportModal}
-    <div class="modal-overlay overlay-enter" role="presentation" onclick={(event) => { if (event.target === event.currentTarget) showImportModal = false; }}>
-      <section class="modal-card modal-wide panel-enter" role="dialog" aria-modal="true" aria-labelledby="import-modal-title">
-        <header class="modal-header">
-          <h2 id="import-modal-title">Impor data pelatihan</h2>
-          <button type="button" class="ui-icon-button control-motion" aria-label="Tutup impor" onclick={() => (showImportModal = false)}>{@render closeIcon()}</button>
-        </header>
-        <div class="modal-body">
-          <p class="modal-description">Versi sebelumnya tersedia di Riwayat data.</p>
-          <UploadDropzone
-            targetDatasetId={dataset.id}
-            onImportComplete={() => window.location.reload()}
-          />
-        </div>
-      </section>
-    </div>
+    <dialog class="surface confirm-dialog modal-card modal-wide" bind:this={importDialog} aria-labelledby="import-modal-title" onclose={() => { showImportModal = false; }} oncancel={(event) => { if (importConfirming) event.preventDefault(); }}>
+      <header class="modal-header">
+        <h2 id="import-modal-title">Impor data pelatihan</h2>
+        <button type="button" class="ui-icon-button control-motion" aria-label="Tutup impor" disabled={importConfirming} onclick={closeImport}>{@render icon('close')}</button>
+      </header>
+      <div class="modal-body">
+        <p class="modal-description">Versi sebelumnya tersedia di Riwayat data.</p>
+        <UploadDropzone
+          targetDatasetId={dataset.id}
+          targetDatasetName={dataset.name}
+          bind:confirming={importConfirming}
+          onImportComplete={() => window.location.reload()}
+        />
+      </div>
+    </dialog>
   {/if}
 
-  {#if showHistoryModal}
-    <div class="modal-overlay overlay-enter" role="presentation" onclick={(event) => { if (!versionDeleting && event.target === event.currentTarget) showHistoryModal = false; }}>
-      <section class="modal-card panel-enter" role="dialog" aria-modal="true" aria-labelledby="history-modal-title">
+  <dialog class="surface confirm-dialog modal-card" bind:this={historyDialog} aria-labelledby="history-modal-title" oncancel={(event) => { if (versionDeleting || rollbackLoading) event.preventDefault(); }}>
         <header class="modal-header">
           <h2 id="history-modal-title">Riwayat data</h2>
-          <button type="button" class="ui-icon-button control-motion" aria-label="Tutup riwayat" disabled={versionDeleting} onclick={() => (showHistoryModal = false)}>{@render closeIcon()}</button>
+          <button type="button" class="ui-icon-button control-motion" aria-label="Tutup riwayat" disabled={versionDeleting || rollbackLoading} onclick={() => historyDialog.close()}>{@render icon('close')}</button>
         </header>
         <div class="modal-body">
           {#if rollbackError}<p class="ui-notice error" role="alert">{rollbackError}</p>{/if}
           {#if versionsLoading}
-            <p class="history-state" role="status">Memuat versi data…</p>
+            <p class="history-state" role="status">Memuat riwayat…</p>
           {:else if versionsError}
             <p class="ui-notice error" role="alert">{versionsError}</p>
           {:else if targetDeletion}
             <div class="rollback-confirm">
               <h3>Hapus versi {targetDeletion.version}?</h3>
-              <p>Salinan versi ini akan dihapus permanen dari riwayat. Data aktif tetap tersedia.</p>
+              <p>Versi ini akan dihapus permanen. Data aktif tetap tersedia.</p>
               {#if deletionError}<p class="ui-notice error" role="alert">{deletionError}</p>{/if}
               <div class="history-actions">
                 <button type="button" class="ui-button secondary" disabled={versionDeleting} onclick={() => (targetDeletion = null)}>Batal</button>
@@ -752,7 +1023,7 @@
           {:else if targetRollback}
             <div class="rollback-confirm">
               <h3>Pulihkan versi {targetRollback.version}?</h3>
-              <p>Versi ini akan menggantikan data aktif. Data aktif saat ini disimpan di riwayat.</p>
+              <p>Versi ini akan menggantikan data aktif. Data saat ini disimpan di riwayat.</p>
               <div class="confirm-summary">
                 <span>{targetRollback.description}</span>
                 <span>{metricNumber.format(targetRollback.rowCount)} baris</span>
@@ -780,7 +1051,7 @@
                     <div class="version-actions">
                       <button type="button" class="ui-button secondary" onclick={() => (targetRollback = version)}>Pulihkan</button>
                       {#if isAdmin}
-                        <button type="button" class="ui-button danger-btn" aria-label={`Hapus versi ${version.version}`} onclick={() => { deletionError = ''; targetDeletion = version; }}>Hapus</button>
+                        <button type="button" class="ui-button secondary delete-version" aria-label={`Hapus versi ${version.version}`} onclick={() => { deletionError = ''; targetDeletion = version; }}>Hapus</button>
                       {/if}
                     </div>
                   {/if}
@@ -789,186 +1060,230 @@
             </ol>
           {/if}
         </div>
-      </section>
-    </div>
-  {/if}
+  </dialog>
 </div>
 
 <style>
   .dashboard-shell {
     display: grid;
-    gap: 1.15rem;
-    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.25rem;
     font-variant-numeric: tabular-nums;
+    container: dashboard / inline-size;
     --training-chart-height: clamp(19rem, 43dvh, 22.5rem);
   }
-
-  .head-actions {
+  svg { flex: none; }
+  .page-head { position: relative; z-index: 2; margin: 0; align-items: center; }
+  .head-brand { max-width: 100%; overflow-wrap: anywhere; }
+  .dataset-meta, .dataset-meta span, .dash-toolbar, .data-options button, .export-notice a,
+  .table-preview-actions, .card-header-bar, .table-preview-header, .chart-controls,
+  .version-actions, .history-actions, .confirm-summary, .overview-error {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.5rem;
+    gap: .6rem;
   }
+  .dataset-meta { margin-top: .65rem; gap: .35rem 1.25rem; color: var(--text-muted); font-size: .84rem; }
+  .dataset-meta span { min-width: 0; flex-wrap: nowrap; gap: .4rem; }
+  .dataset-meta span:first-child { color: var(--text-secondary); font-weight: 660; }
+  .dataset-meta svg { width: 16px; height: 16px; color: var(--primary); }
   .data-menu { position: relative; }
-  .data-menu summary { gap: .4rem; list-style: none; }
+  .data-menu summary { list-style: none; }
   .data-menu summary::-webkit-details-marker { display: none; }
-  .data-options { position: absolute; z-index: 20; inset-inline-end: 0; top: 100%; min-width: 10rem; padding: .25rem; background: var(--bg-surface); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); box-shadow: 0 6px 18px #0c241f20; }
-  .data-options button { display: block; width: 100%; min-height: 44px; padding-inline: .75rem; text-align: start; color: var(--text-main); background: transparent; border: 0; cursor: pointer; }
-  .data-options button:is(:hover, :focus-visible) { background: var(--bg-hover); outline-offset: -2px; }
-  .data-options .mobile-import { display: none; }
-  @media (max-width: 700px) {
-    .desktop-import { display: none; }
-    .data-options .mobile-import { display: block; }
-  }
-
-
-  .training-summary-table { max-height: 22rem; border: 1px solid var(--border); border-radius: var(--radius-sm); }
-  .training-summary-table table { min-width: 26rem; }
-  .training-summary-table thead { position: sticky; top: 0; }
-  .training-summary-table :is(th, td) { padding-block: 0.35rem; }
-  .training-summary-table code { white-space: nowrap; }
-
-  .bi-card {
-    padding: var(--panel-space);
+  .data-menu[open] summary svg { transform: rotate(180deg); }
+  .data-options {
+    position: absolute;
+    inset-inline-end: 0;
+    top: calc(100% + .4rem);
+    width: min(13rem, 92cqi);
+    padding: .3rem;
+    background: var(--bg-surface);
+    border: 1px solid var(--border);
     border-radius: var(--radius-md);
+    box-shadow: 0 12px 32px rgb(8 47 86 / .16);
   }
-
-  .schedule-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: 0.75rem; margin-block: 1rem; }
-  .schedule-chart { width: 100%; height: var(--training-chart-height); }
-  .schedule-loading { display: grid; place-content: center; min-height: var(--training-chart-height); padding: 1rem; background: var(--bg-subtle); border-radius: var(--radius-sm); color: var(--text-secondary); text-align: center; }
-
-  .card-header-bar {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 1rem;
-    margin-bottom: 0.85rem;
+  .data-options button {
+    width: 100%; min-height: 44px; padding: .55rem .7rem; border: 0; border-radius: var(--radius-sm);
+    background: transparent; color: var(--text-main); font-size: .875rem; font-weight: 610; cursor: pointer;
   }
+  .data-options button svg { color: var(--primary); }
+  .data-options button:is(:hover, :focus-visible) { background: var(--bg-subtle); outline-offset: -2px; }
+  .export-notice a { width: fit-content; font-weight: 680; }
 
-
-  .grain-toggle {
-    display: flex;
-    flex-wrap: wrap;
-    max-width: 100%;
-    gap: 2px;
-    padding: 2px;
-    width: fit-content;
-    margin-bottom: 0.65rem;
+  .dashboard-overview {
+    display: grid;
+    grid-template-columns: minmax(0, .72fr) repeat(2, minmax(0, 1fr));
+    overflow: hidden;
+  }
+  .overview-error { grid-column: 1 / -1; justify-content: space-between; }
+  .row-summary, .metric-pair { min-width: 0; padding: var(--panel-space); }
+  .row-summary {
+    display: grid;
+    align-content: center;
+    justify-items: start;
+    gap: .65rem;
+    color: var(--brand-dark);
     background: var(--bg-subtle);
-    border-radius: var(--radius-sm);
   }
-
-  .grain-btn {
-    min-height: 36px;
-    padding: 0.15rem 0.6rem;
-    border: 0;
-    border-radius: var(--radius-sm);
-    background: transparent;
-    color: var(--text-secondary);
-    font-size: 0.775rem;
+  .dashboard-overview h2, .panel-heading { margin: 0; font-size: 1.125rem; line-height: 1.25; font-weight: 740; letter-spacing: -.025em; overflow-wrap: anywhere; }
+  .total-count { font-size: clamp(2.35rem, 4.1cqi, 3.5rem); line-height: 1; letter-spacing: -.045em; overflow-wrap: anywhere; max-width: 100%; }
+  .row-summary p { display: flex; align-items: center; gap: .4rem; margin: 0; font-size: .85rem; color: var(--text-secondary); font-weight: 580; }
+  .row-summary p.undated svg { color: var(--error); }
+  .metric-pair { display: grid; gap: .9rem; grid-template-rows: auto 9px 1fr; }
+  .metric-pair + .metric-pair { border-left: 1px solid var(--border); }
+  .metric-pair:last-child:nth-child(2), .status-empty { grid-column: 2 / -1; }
+  .status-empty { align-self: center; margin: var(--panel-space); color: var(--text-muted); }
+  .pair-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .25rem .65rem; }
+  .pair-head span { font-size: .82rem; color: var(--text-muted); }
+  .pair-bar { overflow: hidden; border-radius: 6px; background: var(--sky); }
+  .pair-bar.empty { background: var(--border); }
+  .pair-bar span { display: block; height: 100%; background: var(--hint); }
+  .pair-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; }
+  .pair-btn {
+    --tone: var(--primary);
+    --tint: var(--bg-subtle);
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: .3rem .1rem;
+    min-width: 0;
+    padding: .6rem .75rem;
+    background: var(--bg-surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    color: var(--tone);
+    text-align: left;
     cursor: pointer;
   }
+  .pair-btn.missing { --tone: var(--error); --tint: var(--error-subtle); }
+  .pair-btn span { grid-column: 1 / -1; font-size: .8rem; font-weight: 680; }
+  .pair-btn strong { min-width: 0; font-size: clamp(1.4rem, 2.2cqi, 2rem); line-height: 1.12; letter-spacing: -.035em; overflow-wrap: anywhere; }
+  .pair-btn:is(:hover, :focus-visible) { border-color: var(--tone); background: var(--tint); }
+  .pair-btn[aria-pressed='true'] { border-color: var(--tone); background: var(--tone); color: var(--bg-surface); }
 
-  .grain-btn[aria-pressed='true'] {
-    background: var(--primary);
-    color: #ffffff;
-    font-weight: 600;
+  .table-preview-surface, .bi-card { padding: var(--panel-space); }
+  .table-preview-surface { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+  .table-preview-header, .card-header-bar, .chart-controls { justify-content: space-between; }
+  .table-preview-header h2 { scroll-margin-top: 1rem; }
+  .table-controls, .search-controls, .range-controls, .schedule-filters {
+    display: grid;
+    gap: .75rem;
+    align-items: end;
+    min-width: 0;
   }
-
-  .chart-box {
-    min-height: 310px;
+  .table-controls { padding-block: 1rem; border-block: 1px solid var(--border); }
+  .search-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .search-controls:has(.status-field) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.25fr); }
+  .range-controls { justify-items: start; }
+  .range-controls:has(input) { grid-template-columns: repeat(2, minmax(0, 1fr)) auto auto; justify-items: stretch; }
+  .ui-input { font-weight: 500; }
+  .ui-input:disabled { background: var(--bg-app); }
+  .filter-chips { display: flex; flex-wrap: wrap; gap: .5rem; }
+  .filter-chip {
+    display: inline-flex; align-items: center; gap: .6rem; padding: .4rem .6rem; min-height: 36px;
+    font-size: .82rem; font-weight: 620; text-align: start; overflow-wrap: anywhere; cursor: pointer;
+    color: var(--primary-hover); background: var(--bg-subtle); border: 1px solid var(--primary-border); border-radius: var(--radius-sm);
   }
+  .filter-chip:is(:hover, :focus-visible) { color: var(--error); background: var(--error-subtle); border-color: var(--error-border); }
 
-  /* Integrated Table Preview */
-  .table-preview-surface {
-    padding: var(--panel-space);
-    border-radius: var(--radius-md);
+  .chart-header, .chart-controls, .card-header-bar { margin-bottom: 1rem; }
+  .modal-description, .rollback-confirm :is(h3, p), .history-state { margin: 0; }
+  .grain-toggle, .column-actions { display: flex; gap: .25rem; padding: .25rem; background: var(--bg-subtle); border-radius: 12px; }
+  .grain-btn, .column-actions .ui-button {
+    display: inline-flex; align-items: center; justify-content: center; gap: .4rem;
+    min-height: 38px; padding: .45rem .9rem; border-radius: var(--radius-sm); border: 0;
+    background: transparent; color: var(--text-secondary); font-size: .85rem; font-weight: 680;
+    line-height: 1.22; cursor: pointer; white-space: normal;
   }
+  .grain-btn:hover, .column-actions .ui-button:hover { background: var(--bg-hover); color: var(--brand-dark); }
+  .grain-btn[aria-pressed='true'], .column-actions .ui-button[aria-pressed='true'] { background: var(--primary); color: var(--bg-surface); }
+  .periods .grain-btn[aria-pressed='true'] { background: var(--bg-surface); color: var(--primary-hover); box-shadow: var(--shadow); }
+  .chart-box { min-height: 310px; }
+  .schedule-filters { grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); margin-block: 1rem; }
+  .schedule-chart { width: 100%; height: var(--training-chart-height); }
+  .schedule-loading { display: grid; place-content: center; min-height: var(--training-chart-height); background: var(--bg-app); border-radius: var(--radius-sm); color: var(--text-secondary); }
+  .schedule-detail { margin-top: .75rem; max-width: 21rem; }
+  .training-summary-table { max-height: 22rem; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+  .training-summary-table table { min-width: 32rem; }
+  .training-summary-table thead { position: sticky; top: 0; }
+  .training-summary-table code { white-space: nowrap; }
 
-  .table-preview-header {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    align-items: center;
-    gap: 1rem;
-    margin-bottom: 0.85rem;
-    padding-bottom: 0.75rem;
-    border-bottom: 1px solid var(--border);
+  .confirm-dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); max-height: 92dvh; overflow: hidden; }
+  .modal-card { width: min(calc(100% - 2rem), 44rem); }
+  .modal-wide { width: min(calc(100% - 2rem), 64rem); }
+  .modal-header h2, .version-detail, .modal-description, .confirm-summary { overflow-wrap: anywhere; }
+  .modal-header { padding-block: 1rem; }
+  .modal-body { grid-template-columns: minmax(0, 1fr); overflow: auto; overscroll-behavior: contain; }
+  .modal-description, .history-state, .rollback-confirm > p:not(.ui-notice) { color: var(--text-secondary); }
+  .column-actions .ui-button { flex: 1; }
+  .column-form > .ui-button { justify-self: end; }
+  .version-list { margin: 0; padding: 0; list-style: none; }
+  .version-list li { display: grid; grid-template-columns: 3.5rem minmax(0, 1fr) auto; align-items: center; gap: .8rem; padding: .9rem; }
+  .version-list li + li { border-top: 1px solid var(--border); }
+  .version-list .current-version, .confirm-summary { border-radius: var(--radius-sm); background: var(--bg-subtle); }
+  .version-number, .version-current { font-weight: 740; color: var(--primary-hover); }
+  .version-number { overflow-wrap: anywhere; }
+  .version-detail, .rollback-confirm { display: grid; gap: .25rem; }
+  .version-detail span, .confirm-summary { color: var(--text-muted); font-size: .85rem; }
+  .version-actions, .history-actions { justify-content: flex-end; }
+  .version-actions .delete-version { color: var(--error); border-color: var(--error-border); }
+  .version-actions .delete-version:hover { color: var(--error-hover); background: var(--error-subtle); border-color: var(--error); }
+  .rollback-confirm { gap: 1rem; }
+  .confirm-summary { padding: .85rem 1rem; }
+  .confirm-summary span:first-child { width: 100%; font-weight: 670; color: var(--text-main); }
+
+  @container dashboard (min-width: 77rem) {
+    .table-controls { grid-template-columns: minmax(0, 1fr) auto; }
+    .range-controls:has(input) { grid-template-columns: repeat(2, 10rem) auto auto; }
   }
-  .table-preview-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-  .column-manager { width: min(calc(100% - 2rem), 36rem); max-height: calc(100dvh - 2rem); }
-  .column-form { display: grid; gap: 0.85rem; }
-  .column-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-  .column-actions [aria-pressed='true'] { background: var(--primary-subtle); border-color: var(--primary); color: var(--primary-hover); }
-  .column-form button { justify-self: start; }
-
-
-  .export-notice { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.5rem 1rem; }
-  .export-notice a { font-weight: 700; }
-
-
-
-  @media (max-width: 560px) {
-    .grain-btn { min-height: 44px; }
-    .card-header-bar { align-items: start; flex-direction: column; gap: 0.55rem; }
+  @container dashboard (max-width: 61rem) {
+    .dashboard-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .row-summary { grid-column: 1 / -1; grid-template-columns: auto 1fr auto; align-items: center; padding-block: 1rem; }
+    .total-count { font-size: 2rem; }
+    .metric-pair:last-child:nth-child(2), .status-empty { grid-column: 1 / -1; }
   }
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 1000;
-  display: grid;
-  place-items: center;
-  padding: 1.25rem;
-  background: rgb(18 53 46 / 50%);
-}
-.modal-card {
-  display: flex;
-  flex-direction: column;
-  width: min(100%, 46rem);
-  max-height: min(90dvh, 58rem);
-  overflow: hidden;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
-  background: var(--bg-surface);
-}
-.modal-card.modal-wide { width: min(100%, 64rem); }
-.modal-header, .modal-body { padding: var(--panel-space); }
-.modal-header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; border-bottom: 1px solid var(--border); }
-.modal-header h2 { min-width: 0; margin: 0; font-size: 1.15rem; line-height: 1.3; overflow-wrap: anywhere; }
-.modal-body { min-width: 0; overflow: auto; }
-.modal-description { margin: 0 0 1rem; color: var(--text-secondary); }
-.version-list { display: grid; gap: 0.6rem; list-style: none; margin: 0; padding: 0; }
-.version-list li { display: grid; grid-template-columns: 4.4rem minmax(0,1fr) auto; align-items: center; gap: 0.85rem; padding: 0.75rem; border: 1px solid var(--border); border-radius: var(--radius-sm); }
-.version-list li.current-version { border-color: var(--primary); background: var(--primary-subtle); }
-.version-number { font-family: var(--font-mono); color: var(--primary); font-weight: 750; }
-.version-detail { display: grid; min-width: 0; gap: 0.15rem; }
-.version-detail strong { overflow-wrap: anywhere; font-size: 0.9rem; }
-.version-detail span { color: var(--text-muted); font-size: 0.8125rem; overflow-wrap: anywhere; }
-.version-current { color: var(--success); font-size: 0.8rem; font-weight: 700; }
-.version-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-.rollback-confirm { display: grid; gap: 0.75rem; padding: 1rem; border: 1px solid var(--error-border); border-radius: var(--radius-sm); background: var(--error-subtle); }
-.rollback-confirm h3, .rollback-confirm p { margin: 0; }
-.rollback-confirm h3 { color: var(--error); }
-.confirm-summary { display: grid; gap: 0.35rem; padding: 0.75rem; border-radius: var(--radius-sm); background: var(--bg-surface); font-size: 0.85rem; }
-.history-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 0.5rem; }
-.column-dialog .history-actions { margin-top: 1rem; }
-.column-dialog strong { overflow-wrap: anywhere; }
-.history-state { padding: 1rem; color: var(--text-muted); }
-@media (max-width: 560px) {
-  .modal-overlay { padding: 0; align-items: end; }
-  .modal-card, .modal-card.modal-wide { width: 100%; max-height: 92dvh; border-radius: var(--radius-md) var(--radius-md) 0 0; }
-  .version-list li { grid-template-columns: 3.5rem minmax(0,1fr); }
-  .version-list li > :last-child { grid-column: 2; justify-self: start; }
-}
-/* tema-kartu */
-.bi-card, .table-preview-surface { box-shadow: 0 12px 30px -18px #0c241f55; }
-.bi-card { border-top: 4px solid var(--brand-light); }
-/* tema-lega */
-.dashboard-shell { gap: 2rem; }
-.bi-card, .table-preview-surface { padding: clamp(1.25rem, 3vw, 2rem); }
-.table-preview-header, .card-header-bar { margin-bottom: 1.25rem; padding-bottom: 1rem; border-bottom: 1px solid var(--border); }
-.grain-toggle { gap: 4px; padding: 4px; margin-bottom: 1rem; border-radius: 999px; }
-.grain-btn { padding-inline: 1rem; border-radius: 999px; font-size: 0.85rem; }
-.schedule-filters { gap: 1.25rem; margin-block: 1.25rem; }
-.chart-box { margin-top: 0.5rem; }
+  @container dashboard (max-width: 44rem) {
+    .dashboard-overview { grid-template-columns: minmax(0, 1fr); }
+    .metric-pair { gap: .75rem; grid-template-rows: auto 7px 1fr; }
+    .metric-pair + .metric-pair { border-left: 0; border-top: 1px solid var(--border); }
+    .pair-btn strong { font-size: 1.6rem; }
+    .search-controls:has(.status-field), .range-controls:has(input) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .status-field { grid-column: 1 / -1; }
+    .chart-views { width: 100%; }
+    .chart-views .grain-btn { flex: 1; padding-inline: .4rem; }
+    .periods { margin-inline-start: auto; }
+  }
+  @container dashboard (max-width: 33rem) {
+    .page-head { gap: .9rem; }
+    .card-header-bar h2 { flex: 1; }
+    .dash-toolbar { width: 100%; }
+    .dash-toolbar > .ui-button { flex: 1; }
+    .data-menu:only-child { margin-inline-start: auto; }
+    .dataset-meta { display: grid; }
+    .row-summary { grid-template-columns: minmax(0, 1fr) minmax(0, auto); gap: .25rem; }
+    .total-count { grid-column: 2; grid-row: 1 / 3; justify-self: end; }
+    .row-summary p { grid-column: 1; }
+    .pair-actions { gap: .45rem; }
+    .pair-btn { padding-inline: .55rem; }
+    .pair-btn strong { font-size: 1.35rem; }
+    .table-preview-actions { flex: 1 0 100%; justify-content: space-between; }
+    .chart-views svg { display: none; }
+    .chart-views .grain-btn { font-size: .8rem; padding-inline: .25rem; }
+    .table-controls .ui-button { padding-inline: .4rem; white-space: normal; }
+    .column-actions .ui-button { padding-inline: .3rem; }
+    .version-list li { grid-template-columns: 2.5rem minmax(0, 1fr); padding: .75rem .5rem; gap: .5rem; }
+    .version-actions, .version-current { grid-column: 1 / -1; justify-self: end; }
+  }
+  @container dashboard (max-width: 23rem) {
+    .search-controls, .search-controls:has(.status-field), .range-controls:has(input) { grid-template-columns: minmax(0, 1fr); }
+    .grain-toggle.chart-views { display: grid; }
+    .pair-btn { grid-template-columns: minmax(0, 1fr); }
+    .pair-btn svg { display: none; }
+    .column-actions { flex-wrap: wrap; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .data-menu summary svg { transition: transform .2s var(--ease); }
+    .data-menu[open] .data-options, .confirm-dialog[open] { animation: show-panel .2s var(--ease); }
+    @keyframes show-panel { from { opacity: 0; translate: 0 6px; } }
+  }
 </style>

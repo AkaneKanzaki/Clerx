@@ -16,12 +16,15 @@
   let chartEl = $state<HTMLDivElement | null>(null);
   let loading = $state(true);
   let error = $state('');
+  let hasData = $state(false);
   let chart: echarts.ECharts | null = null;
 
   const numberFmt = new Intl.NumberFormat('id-ID', { notation: 'compact', maximumFractionDigits: 1 });
+  const fullNumberFmt = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 1 });
 
   function applyChart(data: Array<{ name: string; value: number }>) {
     if (!chart) return;
+    hasData = data.length > 0;
     if (data.length === 0) {
       chart.clear();
       return;
@@ -31,63 +34,72 @@
     const sorted = [...data].reverse();
     const categories = sorted.map((d) => d.name);
     const values = sorted.map((d) => d.value);
+    const shortLabels = chartEl && chartEl.clientWidth < 420;
 
     chart.setOption({
+      animation: !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+      animationDuration: 220,
+      animationDurationUpdate: 180,
       backgroundColor: 'transparent',
       tooltip: {
         trigger: 'axis',
         axisPointer: { type: 'shadow' },
-        backgroundColor: '#0c241f',
-        borderColor: '#0c241f',
-        textStyle: { color: '#ffffff', fontSize: 12 },
+        backgroundColor: '#f1f8ff',
+        borderColor: '#006cb8',
+        textStyle: { color: '#082f56', fontSize: 12 },
         formatter: (params: Array<{ name: string; value: number }>) => {
           const p = params[0];
           return p ? `<strong>${p.name}</strong>: ${numberFmt.format(p.value)}` : '';
         },
       },
-      grid: {
-        left: '2%',
-        right: '6%',
-        top: '6%',
-        bottom: '2%',
-        containLabel: true,
+    grid: {
+      left: shortLabels ? 4 : '2%',
+      right: shortLabels ? 56 : 68,
+      top: '6%',
+      bottom: '4%',
+      containLabel: true,
       },
       xAxis: {
         type: 'value',
+        min: 0,
+        minInterval: 1,
         axisLabel: {
-          color: '#51665c',
+          color: '#2e698d',
           fontSize: 10,
           formatter: (val: number) => numberFmt.format(val),
         },
-        splitLine: { lineStyle: { color: '#efeadb', type: 'dashed' } },
+        splitLine: { lineStyle: { color: '#e4f4ff', type: 'dashed' } },
       },
       yAxis: {
         type: 'category',
         data: categories,
         axisLabel: {
-          color: '#0c241f',
+          color: '#082f56',
           fontSize: 11,
-          width: 90,
+          width: shortLabels ? 76 : 112,
           overflow: 'truncate',
         },
-        axisLine: { lineStyle: { color: '#e0dac6' } },
+        axisLine: { lineStyle: { color: 'transparent' } },
         axisTick: { show: false },
       },
       series: [
         {
           name: dimension,
           type: 'bar',
+          barMaxWidth: 24,
+          barMinHeight: 3,
           data: values,
           itemStyle: {
-            color: '#1f5a49',
+            color: '#006cb8',
             borderRadius: [0, 3, 3, 0],
           },
           label: {
             show: true,
             position: 'right',
-            formatter: (p: { value: number }) => numberFmt.format(p.value),
-            fontSize: 10,
-            color: '#51665c',
+            distance: 8,
+            formatter: (p: { value: number }) => fullNumberFmt.format(p.value),
+            fontSize: 11,
+            color: '#2e698d',
           },
         },
       ],
@@ -172,8 +184,14 @@
   {/if}
   {#if error}
     <div class="card-error" role="alert">{error}</div>
+  {:else if loading}
+    <div class="chart-status" role="status">Memuat peringkat…</div>
+    <div class="chart-container hidden" aria-hidden="true" bind:this={chartEl}></div>
+  {:else if !hasData}
+    <div class="chart-status" role="status">Belum ada data untuk ditampilkan.</div>
+    <div class="chart-container hidden" aria-hidden="true" bind:this={chartEl}></div>
   {:else}
-    <div class="chart-container" bind:this={chartEl} aria-busy={loading}></div>
+    <div class="chart-container" role="img" aria-label={`Diagram batang horizontal peringkat ${dimension}, ${hasData ? 'menampilkan hingga tujuh kategori dengan jumlah' : 'belum memiliki data'}. Urutan terbesar di atas.`} bind:this={chartEl}></div>
   {/if}
 </div>
 
@@ -196,6 +214,21 @@
     width: 100%;
     height: 250px;
     min-width: 0;
+  }
+
+  .chart-container.hidden { display: none; }
+
+  .chart-status {
+    display: grid;
+    place-content: center;
+    min-width: 0;
+    min-height: 250px;
+    padding: 1rem;
+    color: var(--text-secondary);
+    text-align: center;
+    background: var(--bg-subtle);
+    border-radius: var(--radius-sm, 7px);
+    font-size: 0.875rem;
   }
 
   .card-error {

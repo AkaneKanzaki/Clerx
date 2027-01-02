@@ -1,180 +1,55 @@
 ---
+import '../styles/workspace.css';
+
 export interface Props {
   title: string;
-  activeNav?: 'dashboard' | 'settings' | 'certificates';
+  activeNav?: 'home' | 'dashboard' | 'settings' | 'certificates';
   breadcrumbs?: Array<{ label: string; href?: string }>;
 }
-
 const { title, activeNav = 'dashboard', breadcrumbs = [] } = Astro.props;
+const pages = [
+  ['home', '/', 'Beranda', 'M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-8H9v8H4a1 1 0 0 1-1-1z'],
+  ['dashboard', '/dashboard.web', 'Dashboard', 'M3 3h7v10H3zM14 3h7v6h-7zM3 17h7v4H3zM14 13h7v8h-7z'],
+  ['certificates', '/sertifikat', 'Sertifikat', 'M10 17H3V4h18v13h-1M7 8h9M7 12h2M18 16v6l-3-2-3 2v-6M19 14a4 4 0 1 1-8 0 4 4 0 1 1 8 0Z'],
+];
 ---
 <!doctype html>
 <html lang="id">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#0c241f" />
-    <title>{title} · Sistem Informasi</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-    <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;800&display=swap" rel="stylesheet" />
-    <style is:global>
-      :root {
-        --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
-        --font-mono: 'JetBrains Mono', ui-monospace, monospace;
-        --bg-app: #f4f1e6;
-        --bg-surface: #fffdf6;
-        --bg-subtle: #efeadb;
-        --bg-hover: #e9e4d2;
-        --border: #e0dac6;
-        --border-strong: #c9c2a9;
-        --control-border: #7a8c80;
-        --text-main: #0c241f;
-        --text-secondary: #364d43;
-        --text-muted: #51665c;
-        --text-subtle: #687a70;
-        --brand-dark: #0c241f;
-        --brand-light: #f2c14e;
-        --primary: #1f5a49;
-        --primary-hover: #164437;
-        --primary-subtle: #e7f2ec;
-        --primary-border: #b9d5c7;
-        --success: #176045;
-        --success-subtle: #e6f3e9;
-        --success-border: #b4d6bd;
-        --warning: #805019;
-        --warning-subtle: #fff3db;
-        --error: #9d3530;
-        --error-subtle: #fbecea;
-        --error-border: #efc2ba;
-        --surface: var(--bg-surface);
-        --fg: var(--text-main);
-        --muted: var(--text-muted);
-        --accent: var(--primary);
-        --accent-hover: var(--primary-hover);
-        --radius-sm: 10px;
-        --radius-md: 16px;
-        --radius-lg: 20px;
-        --content-width: 1280px;
-        --gutter: clamp(1rem, 3.4vw, 3rem);
-        --control-height: 44px;
-        --panel-space: clamp(0.85rem, 1.6vw, 1.25rem);
-      }
-
-      @keyframes interface-enter {
-        from { opacity: 0; transform: translateY(4px); }
-        to { opacity: 1; transform: translateY(0); }
-      }
-      @keyframes backdrop-enter { from { opacity: 0; } to { opacity: 1; } }
-      @media (prefers-reduced-motion: no-preference) {
-        .page-enter, .panel-enter, .confirm-dialog[open] { animation: interface-enter 180ms cubic-bezier(.2, .8, .2, 1) both; }
-        .overlay-enter, .confirm-dialog[open]::backdrop { animation: backdrop-enter 150ms ease-out both; }
-        :is(.ui-button, .ui-input, .control-motion) { transition: background-color 140ms ease-out, border-color 140ms ease-out, color 140ms ease-out, transform 100ms ease-out; }
-        .ui-button:active:not(:disabled) { transform: translateY(1px); }
-      }
-
-      *, *::before, *::after { box-sizing: border-box; }
-      html { scroll-padding-block: 1rem; }
-      body { margin: 0; background: var(--bg-app); color: var(--text-main); font: 14px/1.55 var(--font-sans); }
-      a { color: var(--primary); text-underline-offset: 0.2em; }
-      button, input, select, textarea { font: inherit; }
-      input, select, textarea { accent-color: var(--primary); }
-      code { font-family: var(--font-mono); }
-      :focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
-      [hidden] { display: none !important; }
-
-      h1, h2, h3 { font-family: 'Bricolage Grotesque', var(--font-sans); }
-
-      .page-head { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem 1.25rem; }
-      .page-title { margin: 0; font-size: clamp(1.85rem, 4vw, 3rem); line-height: 1.1; letter-spacing: -0.03em; overflow-wrap: anywhere; }
-      .page-intro { color: var(--text-muted); margin: 0.55rem 0 0; max-width: 62ch; }
-      .panel-heading { margin: 0; font-size: 1.125rem; line-height: 1.3; letter-spacing: -0.02em; }
-      .panel-intro { margin: 0.3rem 0 0; color: var(--text-muted); }
-      .surface { background: var(--bg-surface); border: 1px solid var(--border-strong); border-radius: var(--radius-md); min-width: 0; }
-      .ui-field { display: grid; align-content: start; min-width: 0; gap: 0.35rem; font-weight: 650; }
-      .ui-input { display: block; height: var(--control-height); min-width: 0; width: 100%; padding: 0.45rem 0.65rem; border: 1px solid var(--control-border); border-radius: var(--radius-sm); background: var(--bg-surface); color: var(--text-main); font-weight: 500; }
-      .ui-button { display: inline-flex; align-items: center; justify-content: center; gap: 0.45rem; min-height: var(--control-height); padding: 0.45rem 0.85rem; border: 1px solid var(--primary); border-radius: var(--radius-sm); background: var(--primary); color: #fff; line-height: 1.3; font-weight: 700; text-decoration: none; cursor: pointer; }
-      .nav-action { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 .85rem; color: #d1e1d8; background: transparent; border: 0; font: inherit; cursor: pointer; }
-      .nav-action:is(:hover, :focus-visible, [aria-expanded="true"]) { color: white; }
-      .nav-action:disabled { opacity: .65; cursor: wait; }
-      .ui-button:hover { background: var(--primary-hover); }
-      .ui-button.secondary { background: var(--bg-surface); border-color: var(--control-border); color: var(--text-main); }
-      .ui-button.secondary:hover { background: var(--bg-hover); }
-      .ui-button.danger-btn { border-color: var(--error); background: var(--error); color: #fff; }
-      .ui-button.danger-btn:hover { background: #802723; }
-      .confirm-dialog { width: min(calc(100% - 2rem), 30rem); padding: 0; color: var(--text-main); }
-      .confirm-dialog::backdrop { background: rgb(18 53 46 / 50%); }
-      .ui-button:disabled { opacity: 0.65; cursor: wait; }
-      .ui-icon-button { display: inline-grid; place-items: center; flex: none; width: var(--control-height); height: var(--control-height); padding: 0; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-surface); color: var(--text-secondary); line-height: 1; cursor: pointer; }
-      .ui-icon-button:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-main); }
-      .ui-icon-button:disabled { opacity: 0.65; cursor: wait; }
-      .ui-icon-button svg { display: block; width: 18px; height: 18px; }
-      .ui-notice { margin: 0; padding: 0.75rem 1rem; background: var(--primary-subtle); border: 1px solid var(--primary-border); color: var(--text-main); border-radius: var(--radius-sm); overflow-wrap: anywhere; }
-      .ui-notice.error { color: var(--error); border-color: var(--error-border); background: var(--error-subtle); }
-      .ui-scroll { min-width: 0; overflow: auto; }
-      .ui-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-      .ui-table :is(th, td) { text-align: start; padding: 0.7rem 1rem; border-bottom: 1px solid var(--border); }
-      .ui-table thead th { color: var(--text-secondary); background: var(--bg-subtle); font-size: 0.82rem; font-weight: 700; }
-      .ui-table tbody tr:last-child > * { border-bottom: 0; }
-      @media (max-width: 600px) {
-        .ui-input { font-size: 16px; }
-        .ui-table :is(th, td) { padding-inline: 0.7rem; }
-      }
-    </style>
-    <style>
-      .app-header { background: var(--brand-dark); color: white; }
-      .header-inner, .page-canvas { max-width: var(--content-width); margin-inline: auto; padding-inline: var(--gutter); }
-      .header-inner { min-height: 64px; display: flex; align-items: center; gap: clamp(0.75rem, 3vw, 2rem); }
-      .app-header :focus-visible { outline-color: var(--brand-light); outline-offset: 2px; }
-      .brand { display: inline-flex; align-items: center; gap: 0.65rem; min-height: 44px; color: white; text-decoration: none; font-weight: 750; white-space: nowrap; }
-      .brand-mark { display: grid; grid-template-columns: repeat(2, 6px); gap: 2px; padding: 7px; border: 1px solid #739287; border-radius: var(--radius-sm); }
-      .brand-mark i { width: 6px; height: 6px; background: var(--brand-light); }
-      .brand-mark i:nth-child(2) { background: #779b87; }
-      .nav { display: flex; align-self: stretch; gap: 0.25rem; }
-      .nav > :global(astro-island) { align-self: center; }
-      .nav a { display: flex; align-items: center; min-height: 44px; padding: 0 0.85rem; color: #d1e1d8; text-decoration: none; font-weight: 650; }
-      .nav a:hover { color: white; }
-      .nav a[aria-current] { color: var(--brand-light); box-shadow: inset 0 -3px var(--brand-light); }
-      .account { display: flex; align-items: center; gap: 0.75rem; min-width: 0; margin-inline-start: auto; }
-      .account-action { display: grid; place-items: center; flex: none; width: var(--control-height); height: var(--control-height); padding: 0; border: 1px solid #7d9c8f; border-radius: var(--radius-sm); background: transparent; color: white; cursor: pointer; }
-      .account-settings:is(:hover, :focus-visible) { background: var(--primary-subtle); border-color: var(--primary-border); color: var(--primary-hover); }
-      .account-settings[aria-current]:not(:hover, :focus-visible) { background: rgb(255 255 255 / 0.1); border-color: var(--brand-light); color: var(--brand-light); }
-      .page-canvas { padding-block: clamp(1.25rem, 3vw, 2.75rem) 3rem; }
-      .breadcrumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-bottom: 1rem; color: var(--text-muted); font-size: 0.875rem; overflow-wrap: anywhere; }
-      .breadcrumbs a { font-weight: 650; }
-      @media (max-width: 600px) {
-        .header-inner { flex-wrap: wrap; row-gap: 0; padding-top: 0.4rem; }
-        .nav { order: 1; flex: 1 0 100%; }
-        .nav a { padding-inline: 0.55rem; }
-        .account { gap: 0.45rem; }
-        .page-canvas { padding-bottom: 2rem; }
-      }
-    </style>
+    <meta name="theme-color" content="#f1f8ff" />
+    <title>{title} · Clerx</title>
   </head>
   <body>
-      <header class="app-header">
-        <div class="header-inner">
-          <a class="brand" href="/">
-            <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-            <span>Clerx</span>
-          </a>
-          <nav class="nav" aria-label="Navigasi utama">
-            <a href="/dashboard.web" aria-current={activeNav === 'dashboard' ? 'page' : undefined}>Dashboard</a>
-            <a href="/sertifikat" aria-current={activeNav === 'certificates' ? 'page' : undefined}>Sertifikat</a>
-            <slot name="dashboard-nav" />
-          </nav>
-          <div class="account">
-            {activeNav === 'dashboard' && <div id="dashboard-toolbar"></div>}
-            <a class="account-action account-settings control-motion" href="/settings" aria-label="Pengaturan" title="Pengaturan" aria-current={activeNav === 'settings' ? 'page' : undefined}>
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="m10 2-.5 2.3-2 .9-2.1-1.1-2 2 1.1 2.1-.9 2L1.3 11v2l2.3.5.9 2-1.1 2.1 2 2 2.1-1.1 2 .9.5 2.3h3l.5-2.3 2-.9 2.1 1.1 2-2-1.1-2.1.9-2 2.3-.5v-2l-2.3-.8-.9-2 1.1-2.1-2-2-2.1 1.1-2-.9L13 2z" />
-                <circle cx="11.5" cy="12" r="3" />
-              </svg>
+    <a class="skip" href="#main-content">Langsung ke isi</a>
+    <header class="masthead">
+      <div class="bar">
+        <a class="wordmark" href="/" aria-label="Clerx">
+          <svg viewBox="0 0 44 40" width="40" height="38" fill="currentColor" aria-hidden="true">
+            <path d="M1 17h10l7 17H8zM8 10h10l10 24h-8zM15 3h10l12 31h-7z"/>
+            <path d="M28 3h12l-6 14z" fill="var(--sky)"/>
+          </svg>Clerx
+        </a>
+        <nav aria-label="Navigasi utama">
+          {pages.map(([key, href, label, icon]) => (
+            <a {href} aria-current={activeNav === key ? 'page' : undefined}>
+              <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d={icon} /></svg>
+              {label}
             </a>
-          </div>
+          ))}
+        </nav>
+        <div class="utilities">
+          <slot name="dashboard-nav" />
+          <a class="ui-icon-button settings" href="/settings" aria-label="Pengaturan" title="Pengaturan" aria-current={activeNav === 'settings' ? 'page' : undefined}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2.5"/><circle cx="15" cy="17" r="2.5"/>
+            </svg>
+          </a>
         </div>
-      </header>
-    <main id="main-content" class="page-canvas">
+      </div>
+    </header>
+    <main id="main-content" class="page-canvas" tabindex="-1">
       {breadcrumbs.length > 0 && (
         <nav class="breadcrumbs" aria-label="Jejak halaman">
           {breadcrumbs.map((item, index) => (
@@ -189,3 +64,41 @@ const { title, activeNav = 'dashboard', breadcrumbs = [] } = Astro.props;
     </main>
   </body>
 </html>
+
+<style>
+  .skip { position: fixed; top: -8rem; left: 1rem; z-index: 100; padding: .65rem 1rem; background: white; }
+  .skip:focus { top: .5rem; }
+  .masthead { background: var(--bg-surface); border-bottom: 1px solid var(--border); }
+  .bar, .page-canvas { max-width: var(--content-width); margin-inline: auto; padding-inline: var(--gutter); }
+  .bar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; min-height: 76px; }
+  .wordmark { display: flex; gap: .4rem; align-items: center; justify-self: start; min-height: 44px; font-size: 1.95rem; line-height: 1; font-weight: 790; letter-spacing: -.065em; }
+  .wordmark svg { color: var(--primary); }
+  .bar a { text-decoration: none; color: var(--text-main); }
+  .bar nav, .utilities { display: flex; align-items: center; }
+  .bar nav { gap: .35rem; }
+  .bar nav a { display: flex; align-items: center; gap: .55rem; min-height: 44px; padding: .5rem clamp(.7rem, 1.6vw, 1.3rem); border-radius: 12px; color: var(--text-muted); font-size: .9rem; font-weight: 640; }
+  .bar nav a:hover { color: var(--primary-hover); background: var(--bg-app); }
+  .bar nav a[aria-current] { background: var(--bg-subtle); color: var(--primary-hover); }
+  .bar nav a[aria-current] svg { color: var(--primary); }
+  .utilities { gap: .6rem; justify-self: end; }
+  .bar a.settings[aria-current] { background: var(--brand-dark); border-color: var(--brand-dark); color: white; }
+  .page-canvas { padding-block: clamp(1.5rem, 3vw, 2.75rem) 4rem; outline: 0; }
+  .breadcrumbs { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1rem; color: var(--text-muted); font-size: .875rem; overflow-wrap: anywhere; }
+  @media (prefers-reduced-motion: no-preference) {
+    .bar nav a[aria-current] { view-transition-name: active-tab; }
+    .bar nav a svg { transition: transform .2s var(--ease); }
+    .bar nav a:hover svg { transform: translateY(-2px); }
+    .wordmark svg path:last-child { transition: transform .3s var(--ease); transform-origin: 34px 8px; }
+    .wordmark:hover svg path:last-child { transform: rotate(60deg); }
+  }
+  @media (max-width: 800px) {
+    .bar { grid-template-columns: auto auto; padding-block: .55rem; row-gap: .45rem; }
+    .wordmark { font-size: 1.6rem; }
+    .wordmark svg { width: 34px; }
+    .bar nav { grid-row: 2; grid-column: 1 / -1; gap: .2rem; }
+    .bar nav a { flex: 1; justify-content: center; font-size: .82rem; gap: .35rem; padding: .3rem; }
+  }
+  @media (max-width: 400px) {
+    .bar nav a { flex-direction: column; font-size: .74rem; gap: .2rem; }
+  }
+</style>

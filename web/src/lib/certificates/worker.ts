@@ -1,7 +1,7 @@
 import * as XLSX from 'xlsx';
 import { PDFDocument } from 'pdf-lib';
 import { zipSync } from 'fflate';
-import { LIMITS, TEMPLATE_SIZE, certificatesFromRecords, outputStem, parseDelimited, parsePdfText, tableRecords, validateWorkbookArchive, type Certificate, type Options } from './core';
+import { LIMITS, TEMPLATE_SIZE, certificatesFromRecords, mapRoster, outputStem, parseDelimited, parsePdfText, tableRecords, validateWorkbookArchive, type Certificate, type Options, type RecordRow, type Roster } from './core';
 import type { WorkerRequest } from './protocol';
 import { deferred } from '../deferred.js';
 
@@ -10,6 +10,8 @@ const port = self as unknown as { postMessage(message: unknown, transfer?: Trans
 let source: ArrayBuffer | null = null;
 let extension = '';
 let pdfText = '';
+let roster: Roster | null = null;
+let rosterSheet = '';
 let rows: Certificate[] = [];
 let options: Options;
 let files: Record<string, Uint8Array> = Object.create(null);
@@ -87,9 +89,9 @@ async function acceptPng(buffer: ArrayBuffer): Promise<void> {
     mergedPdf = null;
   }
   rows = [];
-  source = null;
-  pdfText = '';
   port.postMessage({ type: 'done', total, parts: part, format: options.format });
+  index = 0;
+  part = 0;
 }
 
 port.onmessage = async ({ data }: MessageEvent<WorkerRequest>) => {
@@ -107,24 +109,47 @@ port.onmessage = async ({ data }: MessageEvent<WorkerRequest>) => {
         if (!sheets.length) throw new Error('Workbook tidak memiliki sheet.');
       }
       port.postMessage({ type: 'loaded', sheets });
-    } else if (data.type === 'parse') {
+    } else if (data.type === 'inspect' || data.type === 'parse') {
       options = data.options;
-      let records;
-      if (extension === 'pdf') records = parsePdfText(pdfText, options.headerRow);
-      else if (extension === 'csv') {
-        let text: string;
-        try { text = new TextDecoder('utf-8', { fatal: true }).decode(source!); }
-        catch { throw new Error('CSV harus memakai UTF-8. Simpan ulang sebagai CSV UTF-8.'); }
-        records = tableRecords(parseDelimited(text), options.headerRow);
-      } else {
-        const workbook = XLSX.read(source!, { type: 'array', sheets: options.sheet, sheetRows: LIMITS.sourceRows + 1, cellFormula: true });
-        const sheet = workbook.Sheets[options.sheet];
-        if (!options.sheet || !sheet) throw new Error(`Sheet ${options.sheet || '(kosong)'} tidak ditemukan.`);
-        records = tableRecords(worksheetTable(sheet), options.headerRow);
+      if (rosterSheet !== data.options.sheet) {
+        rosterSheet = data.options.sheet;
+        roster = null;
       }
-      rows = certificatesFromRecords(records, options);
-      source = null;
-      pdfText = '';
+      if (extension === 'pdf') {
+        try { roster = parsePdfText(pdfText, data.options.headerRow); }
+        catch (error) {
+          if (data.options.headerRow !== 0) throw error;
+          roster = parsePdfText(pdfText, 1);
+        }
+      }
+      if (!roster) {
+        if (extension === 'csv') {
+          let text: string;
+          try { text = new TextDecoder('utf-8', { fatal: true }).decode(source!); }
+          catch { throw new Error('CSV harus memakai UTF-8. Simpan ulang sebagai CSV UTF-8.'); }
+          roster = { table: parseDelimited(text) };
+        } else {
+          validateWorkbookArchive(source!);
+          const workbook = XLSX.read(source!, { type: 'array', sheets: data.options.sheet, sheetRows: LIMITS.sourceRows + 1, cellFormula: true });
+          const sheet = workbook.Sheets[data.options.sheet];
+          if (!data.options.sheet || !sheet) throw new Error(`Sheet ${data.options.sheet || '(kosong)'} tidak ditemukan.`);
+          roster = { table: worksheetTable(sheet) };
+        }
+      }
+      const mapping = mapRoster(roster, data.options.headerRow, data.options.nameColumn);
+      options = { ...data.options, headerRow: mapping.headerRow, nameColumn: mapping.nameColumn };
+      const records: RecordRow[] = 'table' in roster ? tableRecords(roster.table, mapping) : roster.records;
+      const previewRows: Certificate[] = [];
+      const errors: { source: number; message: string }[] = [];
+      for (const record of records) {
+        try { previewRows.push(...certificatesFromRecords([record], options)); }
+        catch (error) { errors.push({ source: record.source, message: error instanceof Error ? error.message.replace(/^Baris\/rekaman\s+\d+:\s*/, '') : 'Data peserta tidak valid.' }); }
+      }
+      if (!previewRows.length && !errors.length) throw new Error('Tidak ada peserta setelah baris judul.');
+      if (records.length > LIMITS.rows) throw new Error(`Maksimal ${LIMITS.rows} peserta per proses. Berkas memuat ${records.length}; pecah berkas terlebih dahulu.`);
+      if (data.type === 'inspect') { port.postMessage({ type: 'roster', headerRow: mapping.headerRow, columns: mapping.columns, nameColumn: mapping.nameColumn, rows: previewRows, errors }); return; }
+      if (errors.length) throw new Error(`Perbaiki ${errors.length} baris bermasalah sebelum ekspor. Baris ${errors[0]!.source}: ${errors[0]!.message}`);
+      rows = previewRows;
       port.postMessage({ type: 'parsed', rows });
     } else if (data.type === 'start') {
       requestRender();

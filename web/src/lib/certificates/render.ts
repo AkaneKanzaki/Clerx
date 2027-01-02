@@ -8,13 +8,18 @@ const { width: WIDTH, height: HEIGHT } = TEMPLATE_SIZE;
 const FONT_FAMILY = 'Clerx Certificate Jakarta';
 
 export class CertificateRenderer {
-  private canvas = document.createElement('canvas');
+  static previewCanvas(): HTMLCanvasElement {
+    const canvas = document.createElement('canvas');
+    canvas.width = WIDTH;
+    canvas.height = HEIGHT;
+    return canvas;
+  }
   private context: CanvasRenderingContext2D;
   private background = new Image();
   private fonts: FontFace[] = [];
   private disposed = false;
 
-  constructor() {
+  constructor(private readonly canvas: HTMLCanvasElement) {
     this.canvas.width = WIDTH;
     this.canvas.height = HEIGHT;
     const context = this.canvas.getContext('2d');
@@ -65,7 +70,7 @@ export class CertificateRenderer {
     for (const field of FIELDS) this.fieldLayout(row, field);
   }
 
-  async render(row: Certificate): Promise<ArrayBuffer> {
+  draw(row: Certificate): void {
     if (this.disposed) throw new Error('Proses dibatalkan.');
     const context = this.context;
     context.setTransform(1, 0, 0, 1, 0, 0);
@@ -87,6 +92,10 @@ export class CertificateRenderer {
       for (let index = 0; index < lines.length; index++) context.fillText(lines[index], field.x, start + index * field.size * 1.3);
       context.restore();
     }
+  }
+
+  async render(row: Certificate): Promise<ArrayBuffer> {
+    this.draw(row);
     const { promise, resolve, reject } = deferred<Blob>();
     this.canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Browser gagal membuat PNG.')), 'image/png');
     const blob = await promise;

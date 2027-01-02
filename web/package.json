@@ -6,12 +6,13 @@
     "dev": "astro dev --host 0.0.0.0 --port 3000",
     "build": "astro build",
     "preview": "node ./dist/server/entry.mjs",
-    "check": "astro check",
+    "check": "astro check && svelte-check --tsconfig ./tsconfig.json",
     "test": "vitest run && tsx --test src/lib/imports/parser.test.ts src/lib/deferred.test.ts"
   },
   "dependencies": {
     "@astrojs/node": "11.1.14",
     "@astrojs/svelte": "9.1.6",
+    "@fontsource-variable/public-sans": "^6.0.1",
     "@sistem-informasi/shared": "file:../packages/shared",
     "@tanstack/svelte-table": "9.3.2",
     "@tanstack/virtual-core": "3.19.11",

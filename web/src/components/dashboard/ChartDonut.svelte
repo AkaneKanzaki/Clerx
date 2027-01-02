@@ -16,25 +16,30 @@
   let chartEl = $state<HTMLDivElement | null>(null);
   let loading = $state(true);
   let error = $state('');
+  let hasData = $state(false);
   let chart: echarts.ECharts | null = null;
 
   const numberFmt = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 1 });
-  const COLOR_PALETTE = ['#1f5a49', '#d99a1c', '#3b6790', '#7b5294', '#9e3d5a', '#3f7856', '#597081'];
+  const COLOR_PALETTE = ['#006cb8', '#bb2441', '#2e698d', '#43bcff', '#082f56', '#e03b51', '#7ab5e8'];
 
   function applyChart(data: Array<{ name: string; value: number }>) {
     if (!chart) return;
+    hasData = data.length > 0;
     if (data.length === 0) {
       chart.clear();
       return;
     }
 
     chart.setOption({
+      animation: !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+      animationDuration: 220,
+      animationDurationUpdate: 180,
       backgroundColor: 'transparent',
       tooltip: {
         trigger: 'item',
-        backgroundColor: '#0c241f',
-        borderColor: '#0c241f',
-        textStyle: { color: '#ffffff', fontSize: 12 },
+        backgroundColor: '#f1f8ff',
+        borderColor: '#006cb8',
+        textStyle: { color: '#082f56', fontSize: 12 },
         formatter: (params: { name: string; value: number; percent: number }) => {
           return `<strong>${params.name}</strong><br/>${numberFmt.format(params.value)} (${params.percent.toFixed(1)}%)`;
         },
@@ -43,7 +48,9 @@
         orient: 'horizontal',
         bottom: 0,
         type: 'scroll',
-        textStyle: { color: '#51665c', fontSize: 11 },
+        pageIconColor: '#006cb8',
+        pageIconInactiveColor: '#a6aca4',
+        textStyle: { color: '#2e698d', fontSize: 11 },
         itemWidth: 10,
         itemHeight: 10,
       },
@@ -51,24 +58,30 @@
         {
           name: dimension,
           type: 'pie',
-          radius: ['45%', '72%'],
-          center: ['50%', '44%'],
+          radius: ['42%', '66%'],
+          center: ['50%', '42%'],
           avoidLabelOverlap: true,
           itemStyle: {
             borderRadius: 4,
-            borderColor: '#fffdf6',
+            borderColor: '#fffefa',
             borderWidth: 2,
           },
           label: {
             show: false,
           },
           emphasis: {
+            scale: true,
+            scaleSize: 5,
             label: {
               show: true,
-              fontSize: 12,
-              fontWeight: 'bold',
+              formatter: '{b}: {d}%',
+              fontSize: 11,
+              fontWeight: 600,
+              color: '#082f56',
             },
           },
+          animationType: 'expansion',
+          animationEasing: 'cubicOut',
           color: COLOR_PALETTE,
           data,
         },
@@ -154,8 +167,14 @@
   {/if}
   {#if error}
     <div class="card-error" role="alert">{error}</div>
+  {:else if loading}
+    <div class="chart-status" role="status">Memuat sebaran…</div>
+    <div class="chart-container hidden" aria-hidden="true" bind:this={chartEl}></div>
+  {:else if !hasData}
+    <div class="chart-status" role="status">Belum ada data untuk ditampilkan.</div>
+    <div class="chart-container hidden" aria-hidden="true" bind:this={chartEl}></div>
   {:else}
-    <div class="chart-container" bind:this={chartEl} aria-busy={loading}></div>
+    <div class="chart-container" role="img" aria-label={`Diagram donat ${dimension}, menampilkan hingga tujuh kategori dengan proporsi dan jumlah. Gunakan legenda untuk meninjau kategori.`} bind:this={chartEl}></div>
   {/if}
 </div>
 
@@ -178,6 +197,21 @@
     width: 100%;
     height: 250px;
     min-width: 0;
+  }
+
+  .chart-container.hidden { display: none; }
+
+  .chart-status {
+    display: grid;
+    place-content: center;
+    min-width: 0;
+    min-height: 250px;
+    padding: 1rem;
+    color: var(--text-secondary);
+    text-align: center;
+    background: var(--bg-subtle);
+    border-radius: var(--radius-sm, 7px);
+    font-size: 0.875rem;
   }
 
   .card-error {

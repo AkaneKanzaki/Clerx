@@ -1,54 +1,56 @@
-<!doctype html>
-<html lang="id">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Direktori aplikasi · Clerx</title>
-    <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;800&family=Plus+Jakarta+Sans:wght@400;600&display=swap" rel="stylesheet" />
-  </head>
-  <body>
-    <header>Clerx<b>.</b></header>
-    <main>
-      <section>
-        <h1>Bisa diisi, <em>apa aja.</em></h1>
-        <p>Ini hanya contoh, selebihnya milik Alloh.</p>
-      </section>
-      <nav>
-        <a href="/dashboard.web"><small>Pantau</small><strong>Dashboard Pelatihan</strong><span>Laporan bulanan, honor, dan uang saku</span></a>
-        <a href="/sertifikat"><small>Buat</small><strong>Generator Sertifikat</strong><span>Massal dari XLSX, CSV, atau PDF</span></a>
-      </nav>
-    </main>
-    <footer>
-      <ol>
-        <li>Impor data</li>
-        <li>Cek dan rapikan</li>
-        <li>Cetak sertifikat</li>
-      </ol>
-    </footer>
-  </body>
-</html>
+---
+export const prerender = false;
+import AppLayout from '../layouts/AppLayout.astro';
+import TrainingFolder from '../components/TrainingFolder.astro';
+---
+<AppLayout title="Beranda" activeNav="home">
+  <section class="opening page-enter" aria-labelledby="home-title">
+    <div class="intro">
+      <h1 id="home-title">Ruang kerja<br /><span>pelatihan</span></h1>
+      <div class="actions">
+        <a class="ui-button payment" href="/dashboard.web">
+          Cek pembayaran
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>
+        </a>
+        <a class="ui-button secondary certificate" href="/sertifikat">Buat sertifikat</a>
+      </div>
+    </div>
+    <div class="art"><TrainingFolder /></div>
+  </section>
+</AppLayout>
 
-<style is:global>
-  * { box-sizing: border-box; }
-  body {
-    margin: 0; min-height: 100vh; display: flex; flex-direction: column;
-    background: radial-gradient(circle at 80% 20%, #1f5a49, #0c241f 60%);
-    color: #f4f1e6; font: 1rem/1.6 'Plus Jakarta Sans', system-ui, sans-serif;
+<style>
+  .opening {
+    display: grid; grid-template-columns: 1fr 1fr; align-items: center; position: relative; isolation: isolate;
+    min-height: clamp(24rem, 38vw, 31rem); overflow: hidden; border-radius: var(--radius-lg);
+    background: linear-gradient(112deg, var(--bg-surface) 1%, var(--bg-subtle) 39%, var(--brand-light) 71%, var(--primary-border));
+    border: 1px solid var(--border);
   }
-  header, main, footer { width: min(70rem, 90%); margin-inline: auto; }
-  header { padding-block: 1.5rem; font: 800 1.8rem 'Bricolage Grotesque', sans-serif; }
-  header b, h1 em { color: #f2c14e; }
-  main { flex: 1; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 3rem; align-items: center; padding-block: 2rem; }
-  h1 { margin: 0; font: 800 clamp(2.8rem, 6vw, 5rem)/1.02 'Bricolage Grotesque', sans-serif; letter-spacing: -.03em; }
-  h1 em { font-style: normal; display: block; }
-  p { max-width: 38ch; color: #b9cfc4; }
-  nav { display: grid; gap: 1.25rem; }
-  nav a { display: grid; padding: 1.75rem; border-radius: 1.25rem; background: #f4f1e6; color: #0c241f; text-decoration: none; transition: transform .2s, background .2s; }
-  nav a + a { background: #f2c14e; }
-  nav a:hover { transform: translateX(-8px); }
-  nav a:focus-visible { outline: 3px solid #fff; outline-offset: 4px; }
-  small { font-weight: 600; opacity: .7; }
-  strong { font: 800 1.7rem 'Bricolage Grotesque', sans-serif; }
-  ol { display: flex; flex-wrap: wrap; gap: 1rem 3rem; margin: 0; padding: 1.5rem 0; border-top: 1px solid #f4f1e633; list-style-position: inside; color: #b9cfc4; }
-  li::marker { color: #f2c14e; font-weight: 600; }
+  .opening::before, .opening::after {
+    position: absolute; content: ''; z-index: -1; background: var(--bg-surface); opacity: .57;
+    border-radius: 100% 100% 0 0; width: 57%; height: 47%; right: -15%; bottom: -24%;
+  }
+  .opening::after { right: 17%; bottom: -35%; width: 49%; }
+  .intro { padding: 2rem 0 2rem clamp(1.5rem, 5vw, 5rem); z-index: 1; }
+  h1 { font-size: clamp(3.25rem, 6.7vw, 5.9rem); font-weight: 810; line-height: .99; letter-spacing: -.067em; margin: 0; color: var(--brand-dark); }
+  h1 span { color: var(--primary); }
+  .actions { display: flex; gap: .75rem; flex-wrap: wrap; margin-top: clamp(1.65rem, 3vw, 2.5rem); }
+  .actions .ui-button { min-height: 50px; padding-inline: clamp(1rem, 1.5vw, 1.5rem); font-size: .96rem; }
+  .payment { box-shadow: 0 6px 16px rgb(0 108 184 / .18); }
+  .art { width: 100%; max-width: 37rem; justify-self: center; padding: 1.6rem 4% 0 0; pointer-events: none; }
+  .opening:has(.payment:is(:hover, :focus-visible)) { --receipt-position: translate(-14px,-24px) rotate(-5deg); }
+  .opening:has(.certificate:is(:hover, :focus-visible)) { --diploma-position: translate(12px,-32px) rotate(4deg); }
+  @media (max-width: 960px) {
+    .intro { padding-left: 1.6rem; }
+    .opening { grid-template-columns: 53% 47%; min-height: 21rem; }
+  }
+  @media (max-width: 760px) {
+    .opening { grid-template-columns: 100%; text-align: center; background: linear-gradient(var(--brand-light),var(--bg-surface) 85%); }
+    .art { grid-row: 1; width: min(76%, 21rem); padding: 1rem 0 0; }
+    .intro { padding: .2rem 1rem 2rem; }
+    h1 { font-size: clamp(2.55rem, 11vw, 3.9rem); }
+    .actions { justify-content: center; margin-top: 1.35rem; gap: .6rem; }
+    .actions .ui-button { font-size: .875rem; min-height: 46px; padding-inline: .75rem; }
+  }
+  @media (max-width: 386px) { .actions .ui-button { width: 100%; } }
 </style>
